@@ -9,6 +9,7 @@ from real_time_cam.domain.entities import (
     RtspPublishEndpoint,
     StreamConfig,
 )
+from real_time_cam.domain.telemetry import VehicleSnapshot
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,3 +104,23 @@ class AsyncProcessHandle(Protocol):
 
 
 ProcessSpawner = Callable[[tuple[str, ...]], Awaitable[AsyncProcessHandle]]
+
+
+class VehicleLinkPort(Protocol):
+    """Port for a read-only MAVLink link to one vehicle."""
+
+    def start(self) -> None:
+        """Open the link and begin receiving telemetry."""
+        ...
+
+    def stop(self) -> None:
+        """Stop receiving and release the link."""
+        ...
+
+    def get_latest_snapshot(self) -> VehicleSnapshot | None:
+        """Return the newest vehicle state, or ``None`` before any heartbeat."""
+        ...
+
+    def get_packet_loss_percent(self) -> float:
+        """Return lost MAVLink packets in ``[0, 100]`` percent."""
+        ...

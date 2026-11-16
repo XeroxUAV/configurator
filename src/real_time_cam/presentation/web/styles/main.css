@@ -70,7 +70,7 @@ body {
 .workspace {
   flex: 1;
   width: 100%;
-  max-width: 1240px;
+  max-width: 1480px;
   margin: 0 auto;
   padding: 18px 20px 24px;
   display: flex;
@@ -231,4 +231,131 @@ body {
 .status-banner[data-state="live"] {
   border-color: rgba(16, 185, 129, 0.45);
   color: #a7f3d0;
+}
+
+.stage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 14px;
+  align-items: start;
+}
+
+.telemetry-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.telemetry-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.telemetry-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.telemetry-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.telemetry-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.telemetry-item:last-child {
+  border-bottom: none;
+}
+
+.telemetry-item dt {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+/* Numbers and units read left-to-right even inside the RTL page. */
+.telemetry-item dd {
+  direction: ltr;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.telemetry-value {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.telemetry-value[data-tone="danger"] {
+  color: var(--state-error);
+}
+
+.telemetry-value[data-tone="safe"] {
+  color: var(--state-live);
+}
+
+.telemetry-unit {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.telemetry-note {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.telemetry-panel[data-link-state="stale"] {
+  border-color: var(--state-connecting);
+}
+
+.telemetry-panel[data-link-state="stale"] .telemetry-note {
+  color: var(--state-connecting);
+}
+
+.telemetry-panel[data-link-state="disconnected"] {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+/* Old numbers stay visible but must not look live. */
+.telemetry-panel[data-link-state="disconnected"] .telemetry-grid {
+  opacity: 0.45;
+}
+
+.telemetry-panel[data-link-state="disconnected"] .telemetry-note {
+  color: #fca5a5;
+}
+
+.badge[data-state="online"] {
+  border-color: var(--state-live);
+  color: var(--state-live);
+}
+
+.badge[data-state="stale"] {
+  border-color: var(--state-connecting);
+  color: var(--state-connecting);
+}
+
+.badge[data-state="disconnected"] {
+  border-color: var(--state-error);
+  color: var(--state-error);
+}
+
+@media (max-width: 960px) {
+  .stage-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -1,9 +1,12 @@
 // @ts-check
 /**
- * Browser entrypoint wiring PlayerUiView and WhepPlayerClient.
+ * Browser entrypoint wiring the video player and the telemetry panel.
+ * The two are independent: either one keeps working when the other fails.
  */
 
 import { buildDefaultWhepUrl, PlayerState } from "./constants.js";
+import { buildTelemetryWsUrl, TelemetryClient } from "./telemetry-client.js";
+import { TelemetryView } from "./telemetry-view.js";
 import { PlayerUiView } from "./ui-view.js";
 import { WhepPlayerClient } from "./whep-client.js";
 
@@ -77,4 +80,36 @@ function bootstrapPlayerApp() {
   void whepClient.connect(elements.whepUrlInputEl.value);
 }
 
+function bootstrapTelemetryPanel() {
+  const view = new TelemetryView({
+    panelEl: requireElement("telemetry-panel"),
+    linkBadgeEl: requireElement("link-badge"),
+    noteEl: requireElement("telemetry-note"),
+    armedEl: requireElement("tm-armed"),
+    modeEl: requireElement("tm-mode"),
+    batteryVoltageEl: requireElement("tm-battery-voltage"),
+    batteryRemainingEl: requireElement("tm-battery-remaining"),
+    rollEl: requireElement("tm-roll"),
+    pitchEl: requireElement("tm-pitch"),
+    yawEl: requireElement("tm-yaw"),
+    altitudeEl: requireElement("tm-altitude"),
+    groundSpeedEl: requireElement("tm-ground-speed"),
+    latitudeEl: requireElement("tm-latitude"),
+    longitudeEl: requireElement("tm-longitude"),
+    dataAgeEl: requireElement("tm-data-age"),
+    packetLossEl: requireElement("tm-packet-loss"),
+  });
+  const telemetryClient = new TelemetryClient({
+    url: buildTelemetryWsUrl(window.location),
+    onFrame: (frame) => view.renderFrame(frame),
+    onBackendDown: () => view.renderBackendDown(),
+  });
+  telemetryClient.start();
+
+  window.addEventListener("beforeunload", () => {
+    telemetryClient.stop();
+  });
+}
+
 bootstrapPlayerApp();
+bootstrapTelemetryPanel();

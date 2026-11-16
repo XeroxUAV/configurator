@@ -1,0 +1,76 @@
+"""Pydantic DTOs: the JSON contract between the backend and the browser."""
+
+from typing import Final
+
+from pydantic import BaseModel, ConfigDict
+
+from real_time_cam.domain.telemetry import LinkState, TelemetryFrame, VehicleSnapshot
+
+TELEMETRY_SCHEMA_VERSION: Final[int] = 1
+
+
+class VehicleDto(BaseModel):
+    """Vehicle state in SI units; ``None`` means "not received yet"."""
+
+    model_config = ConfigDict(frozen=True)
+
+    is_armed: bool
+    flight_mode_name: str
+    battery_voltage_v: float | None
+    battery_remaining_percent: int | None
+    roll_rad: float | None
+    pitch_rad: float | None
+    yaw_rad: float | None
+    latitude_deg: float | None
+    longitude_deg: float | None
+    relative_altitude_m: float | None
+    ground_speed_mps: float | None
+
+
+class TelemetryFrameDto(BaseModel):
+    """One telemetry WebSocket message."""
+
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: int = TELEMETRY_SCHEMA_VERSION
+    link_state: LinkState
+    data_age_s: float | None
+    packet_loss_percent: float
+    vehicle: VehicleDto | None
+
+
+class HealthDto(BaseModel):
+    """Response body of ``GET /api/health``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: str
+    link_state: LinkState
+
+
+def build_vehicle_dto(snapshot: VehicleSnapshot) -> VehicleDto:
+    """Copy the browser-relevant fields of a snapshot into a DTO."""
+    return VehicleDto(
+        is_armed=snapshot.is_armed,
+        flight_mode_name=snapshot.flight_mode_name,
+        battery_voltage_v=snapshot.battery_voltage_v,
+        battery_remaining_percent=snapshot.battery_remaining_percent,
+        roll_rad=snapshot.roll_rad,
+        pitch_rad=snapshot.pitch_rad,
+        yaw_rad=snapshot.yaw_rad,
+        latitude_deg=snapshot.latitude_deg,
+        longitude_deg=snapshot.longitude_deg,
+        relative_altitude_m=snapshot.relative_altitude_m,
+        ground_speed_mps=snapshot.ground_speed_mps,
+    )
+
+
+def build_telemetry_frame_dto(frame: TelemetryFrame) -> TelemetryFrameDto:
+    """Convert a domain telemetry frame into its JSON contract."""
+    snapshot = frame.snapshot
+    return TelemetryFrameDto(
+        link_state=frame.link_state,
+        data_age_s=frame.data_age_s,
+        packet_loss_percent=frame.packet_loss_percent,
+        vehicle=None if snapshot is None else build_vehicle_dto(snapshot),
+    )

@@ -1,4 +1,4 @@
-"""Tests verifying Step 3 local web assets, offline-only policy, and zero IPs."""
+"""Tests verifying local web assets, offline-only policy, and zero IPs."""
 
 import re
 from pathlib import Path
@@ -20,6 +20,8 @@ EXPECTED_WEB_FILES: tuple[str, ...] = (
     "js/whep-client.js",
     "js/ui-view.js",
     "js/app.js",
+    "js/telemetry-client.js",
+    "js/telemetry-view.js",
 )
 
 EXTERNAL_URL_PATTERN: re.Pattern[str] = re.compile(r"https?://[a-zA-Z0-9]")
@@ -50,3 +52,15 @@ def test_index_html_declares_persian_rtl_video_and_es_module_entry() -> None:
     assert 'dir="rtl"' in html_text
     assert 'id="live-video"' in html_text
     assert 'type="module" src="./js/app.js"' in html_text
+
+
+def test_index_html_declares_every_telemetry_element_wired_by_app_js() -> None:
+    """Verify each element ID requested by app.js exists in index.html."""
+    html_text = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    app_js_text = (WEB_ROOT / "js" / "app.js").read_text(encoding="utf-8")
+
+    required_ids = re.findall(r'requireElement\("([a-z0-9-]+)"\)', app_js_text)
+
+    assert "telemetry-panel" in required_ids
+    for element_id in required_ids:
+        assert f'id="{element_id}"' in html_text
