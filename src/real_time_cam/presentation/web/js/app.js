@@ -7,6 +7,7 @@
 import { buildDefaultWhepUrl, PlayerState } from "./constants.js";
 import { buildTelemetryWsUrl, TelemetryClient } from "./telemetry-client.js";
 import { TelemetryView } from "./telemetry-view.js";
+import { VideoRotationController } from "./rotation.js";
 import { PlayerUiView } from "./ui-view.js";
 import { WhepPlayerClient } from "./whep-client.js";
 
@@ -36,10 +37,17 @@ function bootstrapPlayerApp() {
     whepUrlInputEl: requireElement("whep-url-input"),
     connectBtnEl: requireElement("connect-btn"),
     disconnectBtnEl: requireElement("disconnect-btn"),
+    rotateBtnEl: requireElement("rotate-btn"),
     fullscreenBtnEl: requireElement("fullscreen-btn"),
   };
 
   const view = new PlayerUiView(elements);
+  const rotation = new VideoRotationController({
+    videoEl: elements.videoEl,
+    stageEl: elements.videoStageEl,
+    buttonEl: elements.rotateBtnEl,
+    labelFa: "چرخش تصویر",
+  });
   const whepClient = new WhepPlayerClient({
     onStateChange: (state, messageFa) => view.renderState(state, messageFa),
     onMediaStream: (stream) => view.attachStream(stream),
@@ -50,9 +58,14 @@ function bootstrapPlayerApp() {
 
   elements.videoEl.addEventListener("loadedmetadata", () => {
     view.refreshDecodedResolution();
+    rotation.refresh();
   });
   elements.videoEl.addEventListener("resize", () => {
     view.refreshDecodedResolution();
+    rotation.refresh();
+  });
+  window.addEventListener("resize", () => {
+    rotation.refresh();
   });
 
   elements.connectBtnEl.addEventListener("click", () => {
@@ -67,6 +80,10 @@ function bootstrapPlayerApp() {
   elements.disconnectBtnEl.addEventListener("click", () => {
     view.clearVideo();
     void whepClient.disconnect(true);
+  });
+
+  elements.rotateBtnEl.addEventListener("click", () => {
+    rotation.cycleRotation();
   });
 
   elements.fullscreenBtnEl.addEventListener("click", () => {
