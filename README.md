@@ -123,8 +123,8 @@ sudo ninja -C build install
 از پوشه‌ی مخزن، فایل تنظیمات آماده‌ی پروژه (`configs/mediamtx.yml`) را به `mediamtx` بدهید:
 
 ```powershell
-cd C:\path\to\configurator
-mediamtx.exe configs\mediamtx.yml
+cd C:\Users\<username>\Documents\configurator
+.\bin\mediamtx.exe .\configs\mediamtx.yml
 ```
 
 ### گام ۲ — روی لپ‌تاپ (ترمینال ۲): اجرای بک‌اند ایستگاه زمینی (`xerox-gcs`)

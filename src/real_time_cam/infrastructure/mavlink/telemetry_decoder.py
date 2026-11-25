@@ -106,10 +106,19 @@ class TelemetryDecoder:
         self._resolve_mode_name = resolve_mode_name
         self._vehicle_address: SourceAddress | None = None
         self._snapshot: VehicleSnapshot | None = None
+        self._last_stream_at_s: float | None = None
 
     def get_snapshot(self) -> VehicleSnapshot | None:
         """Return the newest snapshot, or ``None`` before any heartbeat."""
         return self._snapshot
+
+    def get_vehicle_address(self) -> SourceAddress | None:
+        """Return ``(sysid, compid)`` of the tracked autopilot, if seen."""
+        return self._vehicle_address
+
+    def get_last_stream_at_s(self) -> float | None:
+        """Return monotonic time (s) of the newest non-heartbeat telemetry."""
+        return self._last_stream_at_s
 
     def decode(self, message: RawMessage, now_s: float) -> None:
         """Fold one MAVLink message into the snapshot.
@@ -132,6 +141,7 @@ class TelemetryDecoder:
             return
         updated = apply_fields(self._snapshot, message)
         self._snapshot = replace(updated, received_at_monotonic_s=now_s)
+        self._last_stream_at_s = now_s
 
     def _decode_heartbeat(
         self, message: RawMessage, address: SourceAddress, now_s: float

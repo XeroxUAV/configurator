@@ -2,6 +2,7 @@
 
 import math
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -10,6 +11,8 @@ from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
 from real_time_cam.infrastructure.mavlink import pymavlink_link
 from real_time_cam.infrastructure.mavlink.pymavlink_link import (
+    GCS_SOURCE_COMPONENT_ID,
+    GCS_SOURCE_SYSTEM_ID,
     MAVLINK_DIALECT,
     PymavlinkLink,
     create_pymavlink_decoder,
@@ -43,9 +46,12 @@ PITCH_RAD: float = -0.2
 YAW_RAD: float = 1.5
 T0_S: float = 10.0
 T1_S: float = 10.3
+T_COOLDOWN_S: float = 11.0
+T_SILENT_REBOOT_S: float = 15.0
 LOSS_PERCENT: float = 4.0
 WAIT_TIMEOUT_S: float = 2.0
 IDLE_POLL_S: float = 0.01
+MESSAGES_PER_WAKEUP_BURST: int = 5
 
 
 def _stamp(message: Any, system_id: int = VEHICLE_SYSTEM_ID) -> Any:
@@ -119,6 +125,8 @@ def test_decoder_ignores_everything_before_autopilot_heartbeat() -> None:
     decoder = _decode_all([_gcs_heartbeat(), _attitude()])
 
     assert decoder.get_snapshot() is None
+    assert decoder.get_vehicle_address() is None
+    assert decoder.get_last_stream_at_s() is None
 
 
 def test_decoder_reads_arming_and_mode_from_heartbeat() -> None:
@@ -133,6 +141,7 @@ def test_decoder_reads_arming_and_mode_from_heartbeat() -> None:
     assert snapshot.flight_mode_name == "LOITER"
     assert snapshot.heartbeat_at_monotonic_s == T1_S
     assert snapshot.received_at_monotonic_s == T1_S
+    assert decoder.get_vehicle_address() == (VEHICLE_SYSTEM_ID, AUTOPILOT_COMPONENT_ID)
 
 
 def test_decoder_converts_wire_units_to_si() -> None:
@@ -155,6 +164,7 @@ def test_decoder_converts_wire_units_to_si() -> None:
     assert snapshot.ground_speed_mps == pytest.approx(GROUND_SPEED_MPS)
     assert snapshot.heartbeat_at_monotonic_s == T0_S
     assert snapshot.received_at_monotonic_s == T1_S
+    assert decoder.get_last_stream_at_s() == T1_S
 
 
 def test_decoder_maps_unknown_battery_sentinels_to_none() -> None:
@@ -190,15 +200,30 @@ def test_decoder_ignores_other_vehicles_and_unknown_messages() -> None:
     assert snapshot.roll_rad is None
 
 
+class RecordingSender:
+    """Fake ``connection.mav`` recording outbound stream-request messages."""
+
+    def __init__(self) -> None:
+        self.sent_messages: list[Any] = []
+
+    def send(self, mavmsg: Any) -> None:
+        self.sent_messages.append(mavmsg)
+
+
 class ScriptedConnection:
     """Fake pymavlink connection replaying a fixed list of messages."""
 
     def __init__(self, messages: list[Any]) -> None:
         self._messages = list(messages)
+        self._mav = RecordingSender()
         self.drained = threading.Event()
         self._idle = threading.Event()
         self.is_closed = False
         self.should_fail = False
+
+    @property
+    def mav(self) -> RecordingSender:
+        return self._mav
 
     def recv_match(self, *, blocking: bool, timeout: float) -> Any | None:
         assert blocking
@@ -217,16 +242,19 @@ class ScriptedConnection:
         self.is_closed = True
 
 
-def _make_link(connection: ScriptedConnection) -> PymavlinkLink:
+def _make_link(
+    connection: ScriptedConnection,
+    clock: Callable[[], float] = lambda: T0_S,
+) -> PymavlinkLink:
     return PymavlinkLink(
         open_connection=lambda: connection,
         decoder=create_pymavlink_decoder(),
-        clock=lambda: T0_S,
+        clock=clock,
     )
 
 
-def test_link_thread_publishes_snapshot_and_stops_cleanly() -> None:
-    """Verify start/stop lifecycle, snapshot hand-off and idempotency."""
+def test_link_thread_publishes_snapshot_and_wakes_uart_streams() -> None:
+    """Verify start/stop lifecycle, snapshot hand-off and stream wake-up."""
     connection = ScriptedConnection([_heartbeat(), _attitude()])
     link = _make_link(connection)
     link.stop()
@@ -241,7 +269,28 @@ def test_link_thread_publishes_snapshot_and_stops_cleanly() -> None:
     assert snapshot is not None
     assert snapshot.roll_rad == pytest.approx(ROLL_RAD)
     assert link.get_packet_loss_percent() == LOSS_PERCENT
+    assert len(connection.mav.sent_messages) == MESSAGES_PER_WAKEUP_BURST
     assert connection.is_closed
+
+
+def test_link_throttles_stream_requests_and_rewakes_after_fc_reboot() -> None:
+    """Verify stream wake-up stops while streaming and fires again if FC reboots."""
+    times = iter([T0_S, T1_S, T1_S, T_COOLDOWN_S, T_SILENT_REBOOT_S])
+    messages = [
+        _heartbeat(),  # T0_S -> 1st wake-up burst
+        _heartbeat(),  # T1_S -> throttled (< cooldown)
+        _attitude(),  # T1_S -> stream now active
+        _heartbeat(),  # T_COOLDOWN_S -> skipped because stream is fresh
+        _heartbeat(),  # T_SILENT_REBOOT_S -> stream silent > 3s -> 2nd wake-up burst
+    ]
+    connection = ScriptedConnection(messages)
+    link = _make_link(connection, clock=lambda: next(times, T_SILENT_REBOOT_S))
+
+    link.start()
+    assert connection.drained.wait(timeout=WAIT_TIMEOUT_S)
+    link.stop()
+
+    assert len(connection.mav.sent_messages) == 2 * MESSAGES_PER_WAKEUP_BURST
 
 
 def test_link_thread_survives_socket_error_by_exiting() -> None:
@@ -257,15 +306,20 @@ def test_link_thread_survives_socket_error_by_exiting() -> None:
     assert math.isclose(link.get_packet_loss_percent(), LOSS_PERCENT)
 
 
-def test_open_mavlink_connection_requests_ardupilot_dialect(
+def test_open_mavlink_connection_requests_ardupilot_dialect_and_gcs_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify the factory forwards the URL and the ArduPilot dialect."""
-    calls: list[tuple[str, str]] = []
+    """Verify the factory sets dialect and GCS source IDs (255/190)."""
+    calls: list[tuple[str, str, int, int]] = []
     sentinel = ScriptedConnection([])
 
-    def fake_connect(url: str, dialect: str) -> ScriptedConnection:
-        calls.append((url, dialect))
+    def fake_connect(
+        url: str,
+        dialect: str,
+        source_system: int,
+        source_component: int,
+    ) -> ScriptedConnection:
+        calls.append((url, dialect, source_system, source_component))
         return sentinel
 
     monkeypatch.setattr(mavutil, "mavlink_connection", fake_connect)
@@ -273,5 +327,12 @@ def test_open_mavlink_connection_requests_ardupilot_dialect(
     connection = open_mavlink_connection("udpin:127.0.0.1:14550")
 
     assert connection is sentinel
-    assert calls == [("udpin:127.0.0.1:14550", MAVLINK_DIALECT)]
+    assert calls == [
+        (
+            "udpin:127.0.0.1:14550",
+            MAVLINK_DIALECT,
+            GCS_SOURCE_SYSTEM_ID,
+            GCS_SOURCE_COMPONENT_ID,
+        )
+    ]
     assert pymavlink_link.DEFAULT_MAVLINK_URL.startswith("udpin:")
