@@ -4,6 +4,12 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from real_time_cam.domain.params import (
+    ParamCategory,
+    ParamState,
+    ParamWriteReceipt,
+    WriteAccessMode,
+)
 from real_time_cam.domain.telemetry import LinkState, TelemetryFrame, VehicleSnapshot
 
 TELEMETRY_SCHEMA_VERSION: Final[int] = 1
@@ -48,6 +54,64 @@ class HealthDto(BaseModel):
     link_state: LinkState
 
 
+class ParamChoiceDto(BaseModel):
+    """Discrete dropdown choice for an enum-coded FC parameter."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: float
+    label_fa: str
+
+
+class ParamItemDto(BaseModel):
+    """Metadata and newest known value of one allow-listed FC parameter."""
+
+    model_config = ConfigDict(frozen=True)
+
+    param_id: str
+    category: ParamCategory
+    title_fa: str
+    description_fa: str
+    unit: str
+    min_value: float
+    max_value: float
+    step: float
+    default_value: float
+    choices: tuple[ParamChoiceDto, ...]
+    current_value: float | None
+
+
+class ParamCatalogResponseDto(BaseModel):
+    """Response body of ``GET /api/params`` and ``POST /api/params/refresh``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    access_mode: WriteAccessMode
+    link_state: LinkState
+    is_armed: bool | None
+    parameters: tuple[ParamItemDto, ...]
+
+
+class ParamWriteRequestDto(BaseModel):
+    """Request body of ``PUT /api/params/{param_id}``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: float
+    has_confirmed_props_off: bool
+
+
+class ParamWriteResponseDto(BaseModel):
+    """Confirmed receipt returned after ``PUT /api/params/{param_id}``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    param_id: str
+    previous_value: float | None
+    confirmed_value: float
+    attempts_used: int
+
+
 def build_vehicle_dto(snapshot: VehicleSnapshot) -> VehicleDto:
     """Copy the browser-relevant fields of a snapshot into a DTO."""
     return VehicleDto(
@@ -73,4 +137,52 @@ def build_telemetry_frame_dto(frame: TelemetryFrame) -> TelemetryFrameDto:
         data_age_s=frame.data_age_s,
         packet_loss_percent=frame.packet_loss_percent,
         vehicle=None if snapshot is None else build_vehicle_dto(snapshot),
+    )
+
+
+def build_param_item_dto(state: ParamState) -> ParamItemDto:
+    """Convert one domain ``ParamState`` into a browser DTO."""
+    spec = state.spec
+    return ParamItemDto(
+        param_id=spec.param_id,
+        category=spec.category,
+        title_fa=spec.title_fa,
+        description_fa=spec.description_fa,
+        unit=spec.unit,
+        min_value=spec.min_value,
+        max_value=spec.max_value,
+        step=spec.step,
+        default_value=spec.default_value,
+        choices=tuple(
+            ParamChoiceDto(value=choice.value, label_fa=choice.label_fa)
+            for choice in spec.choices
+        ),
+        current_value=state.current_value,
+    )
+
+
+def build_param_catalog_dto(
+    states: tuple[ParamState, ...],
+    access_mode: WriteAccessMode,
+    frame: TelemetryFrame,
+) -> ParamCatalogResponseDto:
+    """Bundle parameter states with live arming/link safety status."""
+    is_armed = None if frame.snapshot is None else frame.snapshot.is_armed
+    return ParamCatalogResponseDto(
+        access_mode=access_mode,
+        link_state=frame.link_state,
+        is_armed=is_armed,
+        parameters=tuple(build_param_item_dto(item) for item in states),
+    )
+
+
+def build_param_write_response_dto(
+    receipt: ParamWriteReceipt,
+) -> ParamWriteResponseDto:
+    """Convert a confirmed domain write receipt into JSON response DTO."""
+    return ParamWriteResponseDto(
+        param_id=receipt.param_id,
+        previous_value=receipt.previous_value,
+        confirmed_value=receipt.confirmed_value,
+        attempts_used=receipt.attempts_used,
     )

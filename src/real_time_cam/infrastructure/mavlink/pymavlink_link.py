@@ -1,18 +1,15 @@
-"""MAVLink telemetry link backed by pymavlink and one reader thread.
-
-Only telemetry subscription requests are ever sent (never parameter writes or
-actuator/arming commands), waking ArduPilot hardware UART ports whose default
-``SRx_*`` stream rates start at zero after each flight-controller power cycle.
-"""
+"""MAVLink telemetry and guarded parameter transport backed by pymavlink."""
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Final, Protocol
 
 from pymavlink import mavutil
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
+from real_time_cam.domain.ports import CachedParamSample
 from real_time_cam.domain.telemetry import VehicleSnapshot
 from real_time_cam.infrastructure.mavlink.telemetry_decoder import (
     MAV_AUTOPILOT_INVALID,
@@ -29,6 +26,8 @@ MAVLINK_DIALECT: Final[str] = "ardupilotmega"
 GCS_SOURCE_SYSTEM_ID: Final[int] = 255
 GCS_SOURCE_COMPONENT_ID: Final[int] = 190
 MAVLINK_V2_WIRE_VERSION: Final[int] = 3
+PARAM_VALUE_MESSAGE_TYPE: Final[str] = "PARAM_VALUE"
+PARAM_READ_BY_NAME_INDEX: Final[int] = -1
 
 SYS_STATUS_INTERVAL_US: Final[int] = 500_000
 ATTITUDE_INTERVAL_US: Final[int] = 100_000
@@ -44,7 +43,6 @@ STREAM_START_FLAG: Final[int] = 1
 STREAM_SILENCE_THRESHOLD_S: Final[float] = 3.0
 STREAM_REQUEST_COOLDOWN_S: Final[float] = 3.0
 
-# Upper bound on how long stop() waits for the reader to notice the request.
 RECV_TIMEOUT_S: Final[float] = 0.5
 THREAD_JOIN_TIMEOUT_S: Final[float] = 2.0
 READER_THREAD_NAME: Final[str] = "mavlink-reader"
@@ -53,7 +51,7 @@ _logger = logging.getLogger(__name__)
 
 
 class MavlinkSender(Protocol):
-    """Minimal ``connection.mav`` slice used to request telemetry streams."""
+    """Minimal ``connection.mav`` slice used for outbound MAVLink frames."""
 
     def send(self, mavmsg: RawMessage) -> None:
         """Pack and transmit one MAVLink message on the underlying link."""
@@ -85,15 +83,7 @@ ConnectionFactory = Callable[[], MavlinkConnection]
 
 
 def open_mavlink_connection(url: str) -> MavlinkConnection:
-    """Open a pymavlink connection identified as a ground station (255/190).
-
-    Args:
-        url: pymavlink device string, e.g. ``udpin:0.0.0.0:14550`` to listen
-            for UDP datagrams on port 14550 of every network interface.
-
-    Returns:
-        An open connection that has not yet received any message.
-    """
+    """Open a pymavlink connection identified as a ground station (255/190)."""
     return mavutil.mavlink_connection(
         url,
         dialect=MAVLINK_DIALECT,
@@ -147,8 +137,14 @@ def request_telemetry_streams(sender: MavlinkSender, target: SourceAddress) -> N
     )
 
 
+def _normalize_param_id(raw_param_id: str | bytes) -> str:
+    if isinstance(raw_param_id, bytes):
+        raw_param_id = raw_param_id.decode("ascii", errors="ignore")
+    return raw_param_id.rstrip("\x00").strip().upper()
+
+
 class PymavlinkLink:
-    """Vehicle link that decodes incoming MAVLink on a dedicated thread."""
+    """Vehicle link decoding telemetry and ``PARAM_VALUE`` on a dedicated thread."""
 
     def __init__(
         self,
@@ -156,17 +152,14 @@ class PymavlinkLink:
         decoder: TelemetryDecoder,
         clock: Callable[[], float],
     ) -> None:
-        """Create a stopped link.
-
-        Args:
-            open_connection: Opens the MAVLink connection when started.
-            decoder: Converts raw messages into a snapshot.
-            clock: Returns monotonic time in seconds.
-        """
+        """Create a stopped link."""
         self._open_connection = open_connection
         self._decoder = decoder
         self._clock = clock
         self._stop_event = threading.Event()
+        self._send_lock = threading.Lock()
+        self._param_cond = threading.Condition()
+        self._params: dict[str, CachedParamSample] = {}
         self._thread: threading.Thread | None = None
         self._connection: MavlinkConnection | None = None
         self._snapshot: VehicleSnapshot | None = None
@@ -193,6 +186,8 @@ class PymavlinkLink:
         if self._thread is None or self._connection is None:
             return
         self._stop_event.set()
+        with self._param_cond:
+            self._param_cond.notify_all()
         self._thread.join(timeout=THREAD_JOIN_TIMEOUT_S)
         self._connection.close()
         self._thread = None
@@ -205,6 +200,64 @@ class PymavlinkLink:
     def get_packet_loss_percent(self) -> float:
         """Return lost MAVLink packets in ``[0, 100]`` percent."""
         return self._packet_loss_percent
+
+    def get_cached_param(self, param_id: str) -> CachedParamSample | None:
+        """Return the newest cached ``PARAM_VALUE`` for ``param_id``."""
+        with self._param_cond:
+            return self._params.get(param_id)
+
+    def request_param_read(self, param_id: str) -> None:
+        """Send ``PARAM_REQUEST_READ`` by parameter name to the autopilot."""
+        target = self._decoder.get_vehicle_address()
+        connection = self._connection
+        if target is None or connection is None:
+            return
+        msg = mavlink.MAVLink_param_request_read_message(
+            target[0],
+            target[1],
+            param_id.encode("ascii"),
+            PARAM_READ_BY_NAME_INDEX,
+        )
+        with self._send_lock:
+            connection.mav.send(msg)
+
+    def send_param_set(self, param_id: str, value: float) -> None:
+        """Send ``PARAM_SET`` using ArduPilot C-float encoding."""
+        target = self._decoder.get_vehicle_address()
+        connection = self._connection
+        if target is None or connection is None:
+            return
+        msg = mavlink.MAVLink_param_set_message(
+            target[0],
+            target[1],
+            param_id.encode("ascii"),
+            float(value),
+            mavlink.MAV_PARAM_TYPE_REAL32,
+        )
+        with self._send_lock:
+            connection.mav.send(msg)
+
+    def wait_for_param_value(
+        self,
+        param_id: str,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CachedParamSample | None:
+        """Wait on condition until a fresh ``PARAM_VALUE`` arrives or timeout."""
+        deadline_wall_s = time.monotonic() + timeout_s
+        with self._param_cond:
+            while not self._stop_event.is_set():
+                sample = self._params.get(param_id)
+                if (
+                    sample is not None
+                    and sample.received_at_monotonic_s >= min_received_at_s
+                ):
+                    return sample
+                remaining_s = deadline_wall_s - time.monotonic()
+                if remaining_s <= 0.0:
+                    return None
+                self._param_cond.wait(timeout=remaining_s)
+        return None
 
     def _read_until_stopped(self, connection: MavlinkConnection) -> None:
         try:
@@ -221,8 +274,24 @@ class PymavlinkLink:
         self._decoder.decode(message, now_s)
         self._snapshot = self._decoder.get_snapshot()
         self._packet_loss_percent = connection.packet_loss()
-        if is_autopilot_heartbeat(message):
+        if message.get_type() == PARAM_VALUE_MESSAGE_TYPE:
+            self._record_param_value(message, now_s)
+        elif is_autopilot_heartbeat(message):
             self._maybe_request_streams(connection, now_s)
+
+    def _record_param_value(self, message: RawMessage, now_s: float) -> None:
+        source = (message.get_srcSystem(), message.get_srcComponent())
+        if source != self._decoder.get_vehicle_address():
+            return
+        param_id = _normalize_param_id(message.param_id)
+        if not param_id:
+            return
+        with self._param_cond:
+            self._params[param_id] = CachedParamSample(
+                value=float(message.param_value),
+                received_at_monotonic_s=now_s,
+            )
+            self._param_cond.notify_all()
 
     def _maybe_request_streams(
         self, connection: MavlinkConnection, now_s: float
@@ -230,7 +299,8 @@ class PymavlinkLink:
         target = self._decoder.get_vehicle_address()
         if target is None or not self._should_request_streams(now_s):
             return
-        request_telemetry_streams(connection.mav, target)
+        with self._send_lock:
+            request_telemetry_streams(connection.mav, target)
         self._last_stream_request_s = now_s
 
     def _should_request_streams(self, now_s: float) -> bool:

@@ -1,13 +1,14 @@
 // @ts-check
 /**
- * Browser entrypoint wiring the video player and the telemetry panel.
- * The two are independent: either one keeps working when the other fails.
+ * Browser entrypoint wiring the WHEP video player, 10 Hz telemetry HUD,
+ * and the guarded Flight-Controller Parameter Configurator.
  */
 
 import { buildDefaultWhepUrl, PlayerState } from "./constants.js";
+import { ParamsConfiguratorView } from "./params-view.js";
+import { VideoRotationController } from "./rotation.js";
 import { buildTelemetryWsUrl, TelemetryClient } from "./telemetry-client.js";
 import { TelemetryView } from "./telemetry-view.js";
-import { VideoRotationController } from "./rotation.js";
 import { PlayerUiView } from "./ui-view.js";
 import { WhepPlayerClient } from "./whep-client.js";
 
@@ -26,6 +27,33 @@ function requireElement(id) {
   return element;
 }
 
+/**
+ * Wire topbar view-switching tabs without tearing down live streams.
+ *
+ * @param {ParamsConfiguratorView} paramsView
+ */
+function bootstrapViewTabs(paramsView) {
+  const tabLiveBtn = requireElement("tab-live-btn");
+  const tabParamsBtn = requireElement("tab-params-btn");
+  const liveSection = requireElement("live-view-section");
+  const paramsSection = requireElement("params-view-section");
+
+  tabLiveBtn.addEventListener("click", () => {
+    liveSection.hidden = false;
+    paramsSection.hidden = true;
+    tabLiveBtn.dataset.active = "true";
+    tabParamsBtn.dataset.active = "false";
+  });
+
+  tabParamsBtn.addEventListener("click", () => {
+    liveSection.hidden = true;
+    paramsSection.hidden = false;
+    tabLiveBtn.dataset.active = "false";
+    tabParamsBtn.dataset.active = "true";
+    void paramsView.loadCatalog();
+  });
+}
+
 function bootstrapPlayerApp() {
   /** @type {import("./ui-view.js").PlayerDomElements} */
   const elements = {
@@ -37,15 +65,17 @@ function bootstrapPlayerApp() {
     whepUrlInputEl: requireElement("whep-url-input"),
     connectBtnEl: requireElement("connect-btn"),
     disconnectBtnEl: requireElement("disconnect-btn"),
-    rotateBtnEl: requireElement("rotate-btn"),
     fullscreenBtnEl: requireElement("fullscreen-btn"),
   };
+  const rotateBtnEl = /** @type {HTMLButtonElement} */ (
+    requireElement("rotate-btn")
+  );
 
   const view = new PlayerUiView(elements);
   const rotation = new VideoRotationController({
     videoEl: elements.videoEl,
     stageEl: elements.videoStageEl,
-    buttonEl: elements.rotateBtnEl,
+    buttonEl: rotateBtnEl,
     labelFa: "چرخش تصویر",
   });
   const whepClient = new WhepPlayerClient({
@@ -82,7 +112,7 @@ function bootstrapPlayerApp() {
     void whepClient.disconnect(true);
   });
 
-  elements.rotateBtnEl.addEventListener("click", () => {
+  rotateBtnEl.addEventListener("click", () => {
     rotation.cycleRotation();
   });
 
@@ -97,7 +127,26 @@ function bootstrapPlayerApp() {
   void whepClient.connect(elements.whepUrlInputEl.value);
 }
 
-function bootstrapTelemetryPanel() {
+/**
+ * @returns {ParamsConfiguratorView}
+ */
+function bootstrapParamsConfigurator() {
+  const paramsView = new ParamsConfiguratorView({
+    accessBadgeEl: requireElement("params-access-badge"),
+    statusNoteEl: requireElement("params-status-note"),
+    propsOffCheckboxEl: requireElement("props-off-checkbox"),
+    refreshBtnEl: requireElement("refresh-params-btn"),
+    categoryTabsEl: requireElement("params-category-tabs"),
+    gridEl: requireElement("params-grid"),
+  });
+  void paramsView.loadCatalog();
+  return paramsView;
+}
+
+/**
+ * @param {ParamsConfiguratorView} paramsView
+ */
+function bootstrapTelemetryPanel(paramsView) {
   const view = new TelemetryView({
     panelEl: requireElement("telemetry-panel"),
     linkBadgeEl: requireElement("link-badge"),
@@ -118,7 +167,10 @@ function bootstrapTelemetryPanel() {
   });
   const telemetryClient = new TelemetryClient({
     url: buildTelemetryWsUrl(window.location),
-    onFrame: (frame) => view.renderFrame(frame),
+    onFrame: (frame) => {
+      view.renderFrame(frame);
+      paramsView.syncTelemetryFrame(frame);
+    },
     onBackendDown: () => view.renderBackendDown(),
   });
   telemetryClient.start();
@@ -129,4 +181,6 @@ function bootstrapTelemetryPanel() {
 }
 
 bootstrapPlayerApp();
-bootstrapTelemetryPanel();
+const paramsConfigurator = bootstrapParamsConfigurator();
+bootstrapViewTabs(paramsConfigurator);
+bootstrapTelemetryPanel(paramsConfigurator);

@@ -4,6 +4,8 @@ import math
 from collections.abc import Callable
 from typing import Final
 
+from real_time_cam.domain.params import ParamSpec
+from real_time_cam.domain.ports import CachedParamSample
 from real_time_cam.domain.telemetry import VehicleSnapshot
 
 DEMO_ROLL_AMPLITUDE_RAD: Final[float] = 0.35
@@ -48,12 +50,17 @@ def build_demo_snapshot(now_s: float) -> VehicleSnapshot:
 
 
 class FakeVehicleLink:
-    """Vehicle link whose snapshot is set by hand, with no I/O at all."""
+    """Vehicle link whose snapshot and parameters are controlled in memory."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = lambda: 0.0) -> None:
         """Create a stopped link with no snapshot."""
+        self._clock = clock
         self._snapshot: VehicleSnapshot | None = None
         self._packet_loss_percent: float = 0.0
+        self._params: dict[str, CachedParamSample] = {}
+        self.read_requests: list[str] = []
+        self.set_requests: list[tuple[str, float]] = []
+        self.should_drop_param_writes: bool = False
         self.is_running: bool = False
 
     def start(self) -> None:
@@ -72,6 +79,10 @@ class FakeVehicleLink:
         """Replace the reported packet loss in ``[0, 100]`` percent."""
         self._packet_loss_percent = packet_loss_percent
 
+    def seed_param(self, param_id: str, value: float, received_at_s: float) -> None:
+        """Seed one parameter value in the fake cache."""
+        self._params[param_id] = CachedParamSample(value, received_at_s)
+
     def get_latest_snapshot(self) -> VehicleSnapshot | None:
         """Return the snapshot set by ``set_snapshot``."""
         return self._snapshot
@@ -80,17 +91,49 @@ class FakeVehicleLink:
         """Return the loss set by ``set_packet_loss_percent``."""
         return self._packet_loss_percent
 
+    def get_cached_param(self, param_id: str) -> CachedParamSample | None:
+        """Return cached parameter sample if seeded or written."""
+        return self._params.get(param_id)
+
+    def request_param_read(self, param_id: str) -> None:
+        """Record read request; existing seeded value remains available."""
+        self.read_requests.append(param_id)
+
+    def send_param_set(self, param_id: str, value: float) -> None:
+        """Record write request and echo ``PARAM_VALUE`` unless simulated drop."""
+        self.set_requests.append((param_id, value))
+        if not self.should_drop_param_writes:
+            self._params[param_id] = CachedParamSample(value, self._clock())
+
+    def wait_for_param_value(
+        self,
+        param_id: str,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CachedParamSample | None:
+        """Return sample immediately if newer than ``min_received_at_s``."""
+        del timeout_s
+        sample = self._params.get(param_id)
+        if sample is not None and sample.received_at_monotonic_s >= min_received_at_s:
+            return sample
+        return None
+
 
 class DemoVehicleLink:
-    """Vehicle link that synthesizes a live snapshot from the clock."""
+    """Vehicle link that synthesizes telemetry and stores demo parameters."""
 
-    def __init__(self, clock: Callable[[], float]) -> None:
-        """Create a demo link.
-
-        Args:
-            clock: Returns monotonic time in seconds.
-        """
+    def __init__(
+        self,
+        clock: Callable[[], float],
+        catalog: tuple[ParamSpec, ...] = (),
+    ) -> None:
+        """Create a demo link pre-populated with catalog default values."""
         self._clock = clock
+        now_s = clock()
+        self._params: dict[str, CachedParamSample] = {
+            spec.param_id: CachedParamSample(spec.default_value, now_s)
+            for spec in catalog
+        }
 
     def start(self) -> None:
         """Do nothing: the demo link needs no resources."""
@@ -105,3 +148,30 @@ class DemoVehicleLink:
     def get_packet_loss_percent(self) -> float:
         """Return zero: a synthetic link never loses packets."""
         return 0.0
+
+    def get_cached_param(self, param_id: str) -> CachedParamSample | None:
+        """Return current simulated parameter sample."""
+        return self._params.get(param_id)
+
+    def request_param_read(self, param_id: str) -> None:
+        """Refresh simulated receive timestamp on read request."""
+        existing = self._params.get(param_id)
+        if existing is not None:
+            self._params[param_id] = CachedParamSample(existing.value, self._clock())
+
+    def send_param_set(self, param_id: str, value: float) -> None:
+        """Store updated parameter value immediately with current timestamp."""
+        self._params[param_id] = CachedParamSample(float(value), self._clock())
+
+    def wait_for_param_value(
+        self,
+        param_id: str,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CachedParamSample | None:
+        """Return simulated ``PARAM_VALUE`` echo immediately."""
+        del timeout_s
+        sample = self._params.get(param_id)
+        if sample is not None and sample.received_at_monotonic_s >= min_received_at_s:
+            return sample
+        return None

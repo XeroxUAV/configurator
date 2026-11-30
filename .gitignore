@@ -27,8 +27,10 @@ dist/
 .env
 .env.*
 configs/*.local.*
+configs/params/*.local.*
 configs/backend.toml
 configs/pi_agent.toml
+logs/
 
 # Local third-party binaries & archives (e.g., MediaMTX binary on laptop)
 bin/

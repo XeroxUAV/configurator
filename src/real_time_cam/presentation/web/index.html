@@ -3,15 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ایستگاه کنترل تصویر کوادکوپتر — XeroxUAV</title>
+    <title>ایستگاه کنترل تصویر و پارامتر کوادکوپتر — XeroxUAV</title>
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
         <span class="brand-tag">XeroxUAV · GCS</span>
-        <h1 class="brand-title">ایستگاه زمینی کوادکوپتر — ویدیو و تله‌متری</h1>
+        <h1 class="brand-title">ایستگاه زمینی کوادکوپتر — ویدیو، تله‌متری و پیکربندی FC</h1>
       </div>
+
+      <nav class="mode-nav" aria-label="بخش‌های ایستگاه زمینی">
+        <button id="tab-live-btn" type="button" class="mode-tab" data-active="true">
+          پخش زنده و تله‌متری
+        </button>
+        <button id="tab-params-btn" type="button" class="mode-tab" data-active="false">
+          پیکربندی پارامترهای FC
+        </button>
+      </nav>
+
       <div class="topbar-actions">
         <button id="rotate-btn" type="button" class="btn">
           چرخش تصویر: 0°
@@ -23,111 +33,152 @@
     </header>
 
     <main class="workspace">
-      <section class="connection-bar" aria-label="تنظیم آدرس سرور رسانه">
-        <label for="whep-url-input" class="connection-label">
-          آدرس WHEP:
-        </label>
-        <input
-          id="whep-url-input"
-          class="url-input"
-          type="url"
-          spellcheck="false"
-          autocomplete="off"
-        />
-        <button id="connect-btn" type="button" class="btn btn-primary">
-          اتصال زنده
-        </button>
-        <button id="disconnect-btn" type="button" class="btn" disabled>
-          قطع اتصال
-        </button>
-      </section>
-
-      <div class="stage-row">
-        <section id="video-stage" class="video-stage" aria-label="تصویر زنده دوربین">
-          <video id="live-video" class="live-video" autoplay playsinline muted></video>
-          <div class="hud-overlay">
-            <span id="connection-badge" class="badge" data-state="idle">
-              آماده اتصال
-            </span>
-            <span id="resolution-pill" class="hud-pill">—</span>
-          </div>
+      <div id="live-view-section" class="view-section">
+        <section class="connection-bar" aria-label="تنظیم آدرس سرور رسانه">
+          <label for="whep-url-input" class="connection-label">
+            آدرس WHEP:
+          </label>
+          <input
+            id="whep-url-input"
+            class="url-input"
+            type="url"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <button id="connect-btn" type="button" class="btn btn-primary">
+            اتصال زنده
+          </button>
+          <button id="disconnect-btn" type="button" class="btn" disabled>
+            قطع اتصال
+          </button>
         </section>
 
-        <aside
-          id="telemetry-panel"
-          class="telemetry-panel"
-          data-link-state="disconnected"
-          aria-label="داده‌ی زنده‌ی کنترلر پرواز"
-        >
-          <div class="telemetry-header">
-            <h2 class="telemetry-title">تله‌متری FC</h2>
-            <span id="link-badge" class="badge" data-state="disconnected">
-              قطع
-            </span>
-          </div>
-          <dl class="telemetry-grid">
-            <div class="telemetry-item">
-              <dt>وضعیت موتور</dt>
-              <dd><span id="tm-armed" class="telemetry-value">—</span></dd>
+        <div class="stage-row">
+          <section id="video-stage" class="video-stage" aria-label="تصویر زنده دوربین">
+            <video id="live-video" class="live-video" autoplay playsinline muted></video>
+            <div class="hud-overlay">
+              <span id="connection-badge" class="badge" data-state="idle">
+                آماده اتصال
+              </span>
+              <span id="resolution-pill" class="hud-pill">—</span>
             </div>
-            <div class="telemetry-item">
-              <dt>مود پرواز</dt>
-              <dd><span id="tm-mode" class="telemetry-value">—</span></dd>
+          </section>
+
+          <aside
+            id="telemetry-panel"
+            class="telemetry-panel"
+            data-link-state="disconnected"
+            aria-label="داده‌ی زنده‌ی کنترلر پرواز"
+          >
+            <div class="telemetry-header">
+              <h2 class="telemetry-title">تله‌متری FC</h2>
+              <span id="link-badge" class="badge" data-state="disconnected">
+                قطع
+              </span>
             </div>
-            <div class="telemetry-item">
-              <dt>ولتاژ باتری</dt>
-              <dd><span id="tm-battery-voltage" class="telemetry-value">—</span><span class="telemetry-unit">V</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>شارژ باتری</dt>
-              <dd><span id="tm-battery-remaining" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>Roll</dt>
-              <dd><span id="tm-roll" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>Pitch</dt>
-              <dd><span id="tm-pitch" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>Heading</dt>
-              <dd><span id="tm-yaw" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>ارتفاع از خانه</dt>
-              <dd><span id="tm-altitude" class="telemetry-value">—</span><span class="telemetry-unit">m</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>سرعت زمینی</dt>
-              <dd><span id="tm-ground-speed" class="telemetry-value">—</span><span class="telemetry-unit">m/s</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>عرض جغرافیایی</dt>
-              <dd><span id="tm-latitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>طول جغرافیایی</dt>
-              <dd><span id="tm-longitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>سنِ داده</dt>
-              <dd><span id="tm-data-age" class="telemetry-value">—</span><span class="telemetry-unit">s</span></dd>
-            </div>
-            <div class="telemetry-item">
-              <dt>بسته‌ی گم‌شده</dt>
-              <dd><span id="tm-packet-loss" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
-            </div>
-          </dl>
-          <p id="telemetry-note" class="telemetry-note" role="status" aria-live="polite">
-            در حال اتصال به بک‌اند تله‌متری...
-          </p>
-        </aside>
+            <dl class="telemetry-grid">
+              <div class="telemetry-item">
+                <dt>وضعیت موتور</dt>
+                <dd><span id="tm-armed" class="telemetry-value">—</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>مود پرواز</dt>
+                <dd><span id="tm-mode" class="telemetry-value">—</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>ولتاژ باتری</dt>
+                <dd><span id="tm-battery-voltage" class="telemetry-value">—</span><span class="telemetry-unit">V</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>شارژ باتری</dt>
+                <dd><span id="tm-battery-remaining" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>Roll</dt>
+                <dd><span id="tm-roll" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>Pitch</dt>
+                <dd><span id="tm-pitch" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>Heading</dt>
+                <dd><span id="tm-yaw" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>ارتفاع از خانه</dt>
+                <dd><span id="tm-altitude" class="telemetry-value">—</span><span class="telemetry-unit">m</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>سرعت زمینی</dt>
+                <dd><span id="tm-ground-speed" class="telemetry-value">—</span><span class="telemetry-unit">m/s</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>عرض جغرافیایی</dt>
+                <dd><span id="tm-latitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>طول جغرافیایی</dt>
+                <dd><span id="tm-longitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>سنِ داده</dt>
+                <dd><span id="tm-data-age" class="telemetry-value">—</span><span class="telemetry-unit">s</span></dd>
+              </div>
+              <div class="telemetry-item">
+                <dt>بسته‌ی گم‌شده</dt>
+                <dd><span id="tm-packet-loss" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
+              </div>
+            </dl>
+            <p id="telemetry-note" class="telemetry-note" role="status" aria-live="polite">
+              در حال اتصال به بک‌اند تله‌متری...
+            </p>
+          </aside>
+        </div>
+
+        <p id="status-banner" class="status-banner" role="status" aria-live="polite">
+          در حال بارگذاری پخش‌کننده...
+        </p>
       </div>
 
-      <p id="status-banner" class="status-banner" role="status" aria-live="polite">
-        در حال بارگذاری پخش‌کننده...
-      </p>
+      <section
+        id="params-view-section"
+        class="view-section params-section"
+        aria-label="پیکربندی ایمن پارامترهای کنترلر پرواز"
+        hidden
+      >
+        <div class="params-safety-bar">
+          <div class="params-safety-head">
+            <div>
+              <h2 class="params-heading">پیکربندی ایمن پارامترهای پرکاربرد ArduCopter</h2>
+              <p class="params-subheading">
+                تغییر فقط در حالت نامسلح (DISARMED)، تک‌به‌تک، با پشتیبان‌گیری خودکار و تأیید بازگشتی PARAM_VALUE انجام می‌شود.
+              </p>
+            </div>
+            <span id="params-access-badge" class="badge" data-state="idle">
+              در حال بررسی وضعیت ایمنی...
+            </span>
+          </div>
+
+          <div class="params-safety-controls">
+            <label class="safety-checkbox-label" for="props-off-checkbox">
+              <input id="props-off-checkbox" type="checkbox" />
+              <span>تأیید می‌کنم ملخ‌ها فیزیکی از روی موتورها باز شده‌اند (قانون طلایی ایمنی)</span>
+            </label>
+            <button id="refresh-params-btn" type="button" class="btn">
+              خواندن مجدد مقادیر از FC
+            </button>
+          </div>
+
+          <p id="params-status-note" class="params-status-note" role="status" aria-live="polite">
+            فهرست پارامترهای مجاز بارگذاری شد.
+          </p>
+        </div>
+
+        <div id="params-category-tabs" class="params-category-tabs" role="tablist"></div>
+
+        <div id="params-grid" class="params-grid"></div>
+      </section>
     </main>
 
     <script type="module" src="./js/app.js"></script>

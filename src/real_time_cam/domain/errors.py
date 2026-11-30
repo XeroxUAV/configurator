@@ -1,4 +1,4 @@
-"""Domain-specific exceptions for camera configuration and encoder selection."""
+"""Domain-specific exceptions for camera configuration and flight-controller params."""
 
 
 class DomainError(Exception):
@@ -15,3 +15,23 @@ class InvalidEndpointError(DomainError):
 
 class UnknownEncoderError(DomainError):
     """Raised when an unregistered H.264 encoder kind is requested."""
+
+
+class UnknownParamError(DomainError):
+    """Raised when a parameter ID is outside the allow-listed catalog."""
+
+
+class InvalidParamValueError(DomainError):
+    """Raised when a requested parameter value violates range or enum bounds."""
+
+
+class ParamWriteBlockedError(DomainError):
+    """Raised when a safety gate blocks writing (read-only, armed, props on)."""
+
+
+class ParamWriteConflictError(DomainError):
+    """Raised when another parameter write is already in flight."""
+
+
+class ParamWriteTimeoutError(DomainError):
+    """Raised when the autopilot does not confirm PARAM_SET via PARAM_VALUE."""

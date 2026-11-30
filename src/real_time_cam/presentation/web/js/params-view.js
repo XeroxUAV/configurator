@@ -1,0 +1,422 @@
+// @ts-check
+/**
+ * Guarded Flight-Controller Parameter Configurator view and REST client.
+ * Enforces UI-side safety interlocks mirroring the backend ParamService gates.
+ */
+
+/** @type {Readonly<Record<string, string>>} */
+export const CATEGORY_LABELS_FA = Object.freeze({
+  all: "همه پارامترها",
+  flight_modes: "مودها و فرمان‌پذیری",
+  navigation: "ناوبری خودکار و Loiter",
+  rtl_and_fence: "بازگشت به خانه و حصار",
+  failsafes: "حفاظت باتری و رادیو",
+});
+
+const CATEGORY_ORDER = Object.freeze([
+  "all",
+  "flight_modes",
+  "navigation",
+  "rtl_and_fence",
+  "failsafes",
+]);
+
+const ACCESS_MODE_GUARDED_WRITE = "guarded_write";
+const LINK_STATE_ONLINE = "online";
+
+/**
+ * Format a numeric parameter value cleanly without float32 noise.
+ *
+ * @param {number | null} value
+ * @param {number} step
+ * @returns {string}
+ */
+export function formatParamNumber(value, step) {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return "—";
+  }
+  const decimals = step < 1 ? 1 : 0;
+  return value.toFixed(decimals);
+}
+
+/**
+ * @typedef {Object} ParamChoiceItem
+ * @property {number} value
+ * @property {string} label_fa
+ *
+ * @typedef {Object} ParamCatalogItem
+ * @property {string} param_id
+ * @property {string} category
+ * @property {string} title_fa
+ * @property {string} description_fa
+ * @property {string} unit
+ * @property {number} min_value
+ * @property {number} max_value
+ * @property {number} step
+ * @property {number} default_value
+ * @property {ParamChoiceItem[]} choices
+ * @property {number | null} current_value
+ *
+ * @typedef {Object} ParamCatalogPayload
+ * @property {string} access_mode
+ * @property {string} link_state
+ * @property {boolean | null} is_armed
+ * @property {ParamCatalogItem[]} parameters
+ *
+ * @typedef {Object} ParamsDomElements
+ * @property {HTMLElement} accessBadgeEl
+ * @property {HTMLElement} statusNoteEl
+ * @property {HTMLInputElement} propsOffCheckboxEl
+ * @property {HTMLButtonElement} refreshBtnEl
+ * @property {HTMLElement} categoryTabsEl
+ * @property {HTMLElement} gridEl
+ */
+
+export class ParamsConfiguratorView {
+  /**
+   * @param {ParamsDomElements} elements
+   */
+  constructor(elements) {
+    /** @private */
+    this._el = elements;
+    /** @private @type {ParamCatalogItem[]} */
+    this._items = [];
+    /** @private */
+    this._activeCategory = "all";
+    /** @private */
+    this._accessMode = "read_only";
+    /** @private */
+    this._linkState = "disconnected";
+    /** @private @type {boolean | null} */
+    this._isArmed = null;
+    /** @private */
+    this._isBusy = false;
+
+    this._el.propsOffCheckboxEl.addEventListener("change", () => {
+      this._refreshInterlockState();
+    });
+    this._el.refreshBtnEl.addEventListener("click", () => {
+      void this.refreshFromFc();
+    });
+  }
+
+  /**
+   * Load initial parameter catalog from the backend.
+   *
+   * @returns {Promise<void>}
+   */
+  async loadCatalog() {
+    try {
+      const response = await fetch("./api/params");
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      /** @type {ParamCatalogPayload} */
+      const payload = await response.json();
+      this._applyCatalogPayload(payload);
+    } catch {
+      this._setNote("خطا در دریافت فهرست پارامترها از سرور ایستگاه زمینی.", "error");
+    }
+  }
+
+  /**
+   * Actively request fresh PARAM_VALUE readings from the flight controller.
+   *
+   * @returns {Promise<void>}
+   */
+  async refreshFromFc() {
+    if (this._isBusy) {
+      return;
+    }
+    this._isBusy = true;
+    this._refreshInterlockState();
+    this._setNote("در حال خواندن مقادیر زنده از کنترلر پرواز...", "pending");
+    try {
+      const response = await fetch("./api/params/refresh", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) {
+        this._setNote(data.detail ?? "خواندن مجدد ناموفق بود.", "error");
+        return;
+      }
+      this._applyCatalogPayload(data);
+      this._setNote("مقادیر پارامترها از کنترلر پرواز به‌روزرسانی شد.", "ok");
+    } catch {
+      this._setNote("ارتباط با سرور هنگام خواندن پارامترها قطع شد.", "error");
+    } finally {
+      this._isBusy = false;
+      this._refreshInterlockState();
+    }
+  }
+
+  /**
+   * Keep arming and link safety state synchronized with the live 10 Hz WebSocket.
+   *
+   * @param {{ link_state: string, vehicle: { is_armed: boolean } | null }} frame
+   */
+  syncTelemetryFrame(frame) {
+    this._linkState = frame.link_state;
+    this._isArmed = frame.vehicle ? Boolean(frame.vehicle.is_armed) : null;
+    this._refreshInterlockState();
+  }
+
+  /**
+   * @private
+   * @param {ParamCatalogPayload} payload
+   */
+  _applyCatalogPayload(payload) {
+    this._accessMode = payload.access_mode;
+    this._linkState = payload.link_state;
+    this._isArmed = payload.is_armed;
+    this._items = payload.parameters;
+    this._renderCategoryTabs();
+    this._renderCards();
+    this._refreshInterlockState();
+  }
+
+  /** @private */
+  _canWriteNow() {
+    if (this._isBusy) {
+      return false;
+    }
+    if (this._accessMode !== ACCESS_MODE_GUARDED_WRITE) {
+      return false;
+    }
+    if (!this._el.propsOffCheckboxEl.checked) {
+      return false;
+    }
+    if (this._linkState !== LINK_STATE_ONLINE) {
+      return false;
+    }
+    return this._isArmed === false;
+  }
+
+  /** @private */
+  _refreshInterlockState() {
+    this._el.refreshBtnEl.disabled = this._isBusy;
+    const badge = this._el.accessBadgeEl;
+    if (this._accessMode !== ACCESS_MODE_GUARDED_WRITE) {
+      badge.textContent = "فقط‌خواندنی (نیازمند --enable-param-writes)";
+      badge.dataset.state = "connecting";
+    } else if (this._isArmed === true) {
+      badge.textContent = "قفل ایمنی: موتور مسلح (ARMED) است!";
+      badge.dataset.state = "error";
+    } else if (this._linkState !== LINK_STATE_ONLINE) {
+      badge.textContent = "قفل ایمنی: لینک FC قطع یا کهنه است";
+      badge.dataset.state = "error";
+    } else if (!this._el.propsOffCheckboxEl.checked) {
+      badge.textContent = "قفل ایمنی: باز بودن ملخ‌ها را تأیید کنید";
+      badge.dataset.state = "idle";
+    } else {
+      badge.textContent = "آماده ثبت ایمن در FC";
+      badge.dataset.state = "live";
+    }
+
+    const canWrite = this._canWriteNow();
+    const buttons = this._el.gridEl.querySelectorAll("button[data-param-save]");
+    for (const btn of buttons) {
+      /** @type {HTMLButtonElement} */ (btn).disabled = !canWrite;
+    }
+  }
+
+  /** @private */
+  _renderCategoryTabs() {
+    this._el.categoryTabsEl.replaceChildren();
+    for (const catKey of CATEGORY_ORDER) {
+      const count =
+        catKey === "all"
+          ? this._items.length
+          : this._items.filter((item) => item.category === catKey).length;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "category-tab";
+      btn.dataset.active = String(this._activeCategory === catKey);
+      btn.textContent = `${CATEGORY_LABELS_FA[catKey]} (${count})`;
+      btn.addEventListener("click", () => {
+        this._activeCategory = catKey;
+        this._renderCategoryTabs();
+        this._renderCards();
+        this._refreshInterlockState();
+      });
+      this._el.categoryTabsEl.appendChild(btn);
+    }
+  }
+
+  /** @private */
+  _renderCards() {
+    this._el.gridEl.replaceChildren();
+    const visible =
+      this._activeCategory === "all"
+        ? this._items
+        : this._items.filter((item) => item.category === this._activeCategory);
+    for (const item of visible) {
+      this._el.gridEl.appendChild(this._buildCardElement(item));
+    }
+  }
+
+  /**
+   * @private
+   * @param {ParamCatalogItem} item
+   * @returns {HTMLElement}
+   */
+  _buildCardElement(item) {
+    const card = document.createElement("article");
+    card.className = "param-card";
+
+    const head = document.createElement("div");
+    head.className = "param-card-head";
+    const idCode = document.createElement("code");
+    idCode.className = "param-id-chip";
+    idCode.textContent = item.param_id;
+    const catSpan = document.createElement("span");
+    catSpan.className = "param-category-tag";
+    catSpan.textContent = CATEGORY_LABELS_FA[item.category] ?? item.category;
+    head.append(idCode, catSpan);
+
+    const title = document.createElement("h3");
+    title.className = "param-title";
+    title.textContent = item.title_fa;
+
+    const desc = document.createElement("p");
+    desc.className = "param-desc";
+    desc.textContent = item.description_fa;
+
+    const metaRow = document.createElement("div");
+    metaRow.className = "param-meta-row";
+    const currentSpan = document.createElement("span");
+    currentSpan.append("مقدار فعلی FC: ");
+    const currentStrong = document.createElement("strong");
+    currentStrong.className = "param-current-val";
+    currentStrong.textContent = formatParamNumber(item.current_value, item.step);
+    currentSpan.append(currentStrong, ` ${item.unit}`);
+
+    const rangeSpan = document.createElement("span");
+    const rangeCode = document.createElement("code");
+    const minText = formatParamNumber(item.min_value, item.step);
+    const maxText = formatParamNumber(item.max_value, item.step);
+    const defaultText = formatParamNumber(item.default_value, item.step);
+    rangeCode.textContent = `[${minText} .. ${maxText}]`;
+    rangeSpan.append("بازه مجاز: ", rangeCode, ` (پیش‌فرض: ${defaultText})`);
+    metaRow.append(currentSpan, rangeSpan);
+
+    const controlRow = document.createElement("div");
+    controlRow.className = "param-control-row";
+    const inputControl = this._buildValueControl(item);
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "btn btn-primary param-save-btn";
+    saveBtn.dataset.paramSave = item.param_id;
+    saveBtn.textContent = "ثبت در FC";
+
+    const feedback = document.createElement("p");
+    feedback.className = "param-feedback";
+
+    saveBtn.addEventListener("click", () => {
+      const numericVal = Number(inputControl.value);
+      void this._submitWrite(item, numericVal, feedback, metaRow);
+    });
+
+    controlRow.append(inputControl, saveBtn);
+    card.append(head, title, desc, metaRow, controlRow, feedback);
+    return card;
+  }
+
+  /**
+   * @private
+   * @param {ParamCatalogItem} item
+   * @returns {HTMLInputElement | HTMLSelectElement}
+   */
+  _buildValueControl(item) {
+    const initialValue = item.current_value ?? item.default_value;
+    if (item.choices.length > 0) {
+      const select = document.createElement("select");
+      select.className = "param-select";
+      for (const choice of item.choices) {
+        const opt = document.createElement("option");
+        opt.value = String(choice.value);
+        opt.textContent = choice.label_fa;
+        if (Math.abs(choice.value - initialValue) < 1e-3) {
+          opt.selected = true;
+        }
+        select.appendChild(opt);
+      }
+      return select;
+    }
+    const input = document.createElement("input");
+    input.type = "number";
+    input.className = "param-input";
+    input.min = String(item.min_value);
+    input.max = String(item.max_value);
+    input.step = String(item.step);
+    input.value = formatParamNumber(initialValue, item.step);
+    return input;
+  }
+
+  /**
+   * @private
+   * @param {ParamCatalogItem} item
+   * @param {number} requestedValue
+   * @param {HTMLElement} feedbackEl
+   * @param {HTMLElement} metaRowEl
+   */
+  async _submitWrite(item, requestedValue, feedbackEl, metaRowEl) {
+    if (!Number.isFinite(requestedValue)) {
+      feedbackEl.dataset.tone = "error";
+      feedbackEl.textContent = "لطفاً یک عدد معتبر وارد کنید.";
+      return;
+    }
+    this._isBusy = true;
+    this._refreshInterlockState();
+    feedbackEl.dataset.tone = "pending";
+    feedbackEl.textContent = "در حال پشتیبان‌گیری، ارسال PARAM_SET و انتظار تأیید FC...";
+    try {
+      const response = await fetch(
+        `./api/params/${encodeURIComponent(item.param_id)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            value: requestedValue,
+            has_confirmed_props_off: this._el.propsOffCheckboxEl.checked,
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        feedbackEl.dataset.tone = "error";
+        feedbackEl.textContent = data.detail ?? "تغییر پارامتر رد شد.";
+        return;
+      }
+      item.current_value = data.confirmed_value;
+      const confirmedStr = formatParamNumber(data.confirmed_value, item.step);
+      const prevStr = formatParamNumber(data.previous_value, item.step);
+      const valStrong = metaRowEl.querySelector(".param-current-val");
+      if (valStrong) {
+        valStrong.textContent = confirmedStr;
+      }
+      feedbackEl.dataset.tone = "ok";
+      feedbackEl.textContent =
+        `تأیید شد (${data.attempts_used} تلاش): ${prevStr} ← ${confirmedStr} ${item.unit}`;
+      this._setNote(
+        `پارامتر ${item.param_id} با موفقیت روی ${confirmedStr} تنظیم و در لاگ ثبت شد.`,
+        "ok",
+      );
+    } catch {
+      feedbackEl.dataset.tone = "error";
+      feedbackEl.textContent = "خطای شبکه هنگام ارسال پارامتر به سرور.";
+    } finally {
+      this._isBusy = false;
+      this._refreshInterlockState();
+    }
+  }
+
+  /**
+   * @private
+   * @param {string} text
+   * @param {string} tone
+   */
+  _setNote(text, tone) {
+    this._el.statusNoteEl.textContent = text;
+    this._el.statusNoteEl.dataset.tone = tone;
+  }
+}
