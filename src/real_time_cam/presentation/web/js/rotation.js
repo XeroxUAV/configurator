@@ -53,7 +53,8 @@ export function computeRotationScale(input) {
  * @property {HTMLVideoElement} videoEl
  * @property {HTMLElement} stageEl
  * @property {HTMLButtonElement} buttonEl
- * @property {string} labelFa Button label text in Persian.
+ * @property {HTMLElement | null} [valueEl] Optional element showing only the angle.
+ * @property {string} label Button tooltip label.
  */
 
 export class VideoRotationController {
@@ -92,6 +93,11 @@ export class VideoRotationController {
       rotationDeg: this._rotationDeg,
     });
     this._el.videoEl.style.transform = `rotate(${this._rotationDeg}deg) scale(${scale})`;
-    this._el.buttonEl.textContent = `${this._el.labelFa}: ${this._rotationDeg}°`;
+    this._el.buttonEl.title = `${this._el.label} (${this._rotationDeg}°)`;
+    if (this._el.valueEl) {
+      this._el.valueEl.textContent = `${this._rotationDeg}°`;
+      return;
+    }
+    this._el.buttonEl.textContent = `${this._el.label}: ${this._rotationDeg}°`;
   }
 }

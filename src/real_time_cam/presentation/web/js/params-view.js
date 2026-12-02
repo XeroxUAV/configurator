@@ -5,12 +5,12 @@
  */
 
 /** @type {Readonly<Record<string, string>>} */
-export const CATEGORY_LABELS_FA = Object.freeze({
-  all: "همه پارامترها",
-  flight_modes: "مودها و فرمان‌پذیری",
-  navigation: "ناوبری خودکار و Loiter",
-  rtl_and_fence: "بازگشت به خانه و حصار",
-  failsafes: "حفاظت باتری و رادیو",
+export const CATEGORY_LABELS = Object.freeze({
+  all: "All parameters",
+  flight_modes: "Modes & pilot feel",
+  navigation: "Navigation & loiter",
+  rtl_and_fence: "Return & geofence",
+  failsafes: "Battery & radio failsafes",
 });
 
 const CATEGORY_ORDER = Object.freeze([
@@ -24,10 +24,10 @@ const CATEGORY_ORDER = Object.freeze([
 const ACCESS_MODE_GUARDED_WRITE = "guarded_write";
 const LINK_STATE_ONLINE = "online";
 const REBOOT_CONFIRM_WINDOW_MS = 4000;
-const PARAMS_REBOOT_DEFAULT_LABEL = "ریبوت کنترلر پرواز (قطع بوق)";
-const PARAMS_REBOOT_CONFIRM_LABEL = "تأیید نهایی ریبوت FC؟ (کلیک مجدد)";
-const TM_REBOOT_DEFAULT_LABEL = "ریبوت FC (قطع بوق)";
-const TM_REBOOT_CONFIRM_LABEL = "ملخ باز است؟ کلیک مجدد = ریبوت";
+const PARAMS_REBOOT_DEFAULT_LABEL = "Reboot FC (silence buzzer)";
+const PARAMS_REBOOT_CONFIRM_LABEL = "Confirm FC reboot? Click again";
+const TM_REBOOT_DEFAULT_LABEL = "Reboot FC (silence buzzer)";
+const TM_REBOOT_CONFIRM_LABEL = "Props off? Click again to reboot";
 
 /**
  * Format a numeric parameter value cleanly without float32 noise.
@@ -134,7 +134,7 @@ export class ParamsConfiguratorView {
       const payload = await response.json();
       this._applyCatalogPayload(payload);
     } catch {
-      this._setNote("خطا در دریافت فهرست پارامترها از سرور ایستگاه زمینی.", "error");
+      this._setNote("Could not load the parameter catalog from the ground station.", "error");
     }
   }
 
@@ -149,18 +149,18 @@ export class ParamsConfiguratorView {
     }
     this._isBusy = true;
     this._refreshInterlockState();
-    this._setNote("در حال خواندن مقادیر زنده از کنترلر پرواز...", "pending");
+    this._setNote("Reading live values from the flight controller…", "pending");
     try {
       const response = await fetch("./api/params/refresh", { method: "POST" });
       const data = await response.json();
       if (!response.ok) {
-        this._setNote(data.detail ?? "خواندن مجدد ناموفق بود.", "error");
+        this._setNote(data.detail ?? "Re-read failed.", "error");
         return;
       }
       this._applyCatalogPayload(data);
-      this._setNote("مقادیر پارامترها از کنترلر پرواز به‌روزرسانی شد.", "ok");
+      this._setNote("Parameter values refreshed from the flight controller.", "ok");
     } catch {
-      this._setNote("ارتباط با سرور هنگام خواندن پارامترها قطع شد.", "error");
+      this._setNote("Lost the server connection while reading parameters.", "error");
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();
@@ -218,19 +218,19 @@ export class ParamsConfiguratorView {
     this._el.refreshBtnEl.disabled = this._isBusy;
     const badge = this._el.accessBadgeEl;
     if (this._accessMode !== ACCESS_MODE_GUARDED_WRITE) {
-      badge.textContent = "فقط‌خواندنی (نیازمند --enable-param-writes)";
+      badge.textContent = "Read-only · needs --enable-param-writes";
       badge.dataset.state = "connecting";
     } else if (this._isArmed === true) {
-      badge.textContent = "قفل ایمنی: موتور مسلح (ARMED) است!";
+      badge.textContent = "Interlock: motors are ARMED";
       badge.dataset.state = "error";
     } else if (this._linkState !== LINK_STATE_ONLINE) {
-      badge.textContent = "قفل ایمنی: لینک FC قطع یا کهنه است";
+      badge.textContent = "Interlock: FC link down or stale";
       badge.dataset.state = "error";
     } else if (!this._el.propsOffCheckboxEl.checked) {
-      badge.textContent = "قفل ایمنی: باز بودن ملخ‌ها را تأیید کنید";
+      badge.textContent = "Interlock: confirm propellers are off";
       badge.dataset.state = "idle";
     } else {
-      badge.textContent = "آماده ثبت ایمن در FC";
+      badge.textContent = "Ready to write safely";
       badge.dataset.state = "live";
     }
 
@@ -259,7 +259,7 @@ export class ParamsConfiguratorView {
       btn.type = "button";
       btn.className = "category-tab";
       btn.dataset.active = String(this._activeCategory === catKey);
-      btn.textContent = `${CATEGORY_LABELS_FA[catKey]} (${count})`;
+      btn.textContent = `${CATEGORY_LABELS[catKey]} (${count})`;
       btn.addEventListener("click", () => {
         this._activeCategory = catKey;
         this._renderCategoryTabs();
@@ -298,7 +298,7 @@ export class ParamsConfiguratorView {
     idCode.textContent = item.param_id;
     const catSpan = document.createElement("span");
     catSpan.className = "param-category-tag";
-    catSpan.textContent = CATEGORY_LABELS_FA[item.category] ?? item.category;
+    catSpan.textContent = CATEGORY_LABELS[item.category] ?? item.category;
     head.append(idCode, catSpan);
 
     const title = document.createElement("h3");
@@ -312,7 +312,7 @@ export class ParamsConfiguratorView {
     const metaRow = document.createElement("div");
     metaRow.className = "param-meta-row";
     const currentSpan = document.createElement("span");
-    currentSpan.append("مقدار فعلی FC: ");
+    currentSpan.append("FC value: ");
     const currentStrong = document.createElement("strong");
     currentStrong.className = "param-current-val";
     currentStrong.textContent = formatParamNumber(item.current_value, item.step);
@@ -324,7 +324,7 @@ export class ParamsConfiguratorView {
     const maxText = formatParamNumber(item.max_value, item.step);
     const defaultText = formatParamNumber(item.default_value, item.step);
     rangeCode.textContent = `[${minText} .. ${maxText}]`;
-    rangeSpan.append("بازه مجاز: ", rangeCode, ` (پیش‌فرض: ${defaultText})`);
+    rangeSpan.append("Range: ", rangeCode, ` (default ${defaultText})`);
     metaRow.append(currentSpan, rangeSpan);
 
     const controlRow = document.createElement("div");
@@ -335,7 +335,7 @@ export class ParamsConfiguratorView {
     saveBtn.type = "button";
     saveBtn.className = "btn btn-primary param-save-btn";
     saveBtn.dataset.paramSave = item.param_id;
-    saveBtn.textContent = "ثبت در FC";
+    saveBtn.textContent = "Write to FC";
 
     const feedback = document.createElement("p");
     feedback.className = "param-feedback";
@@ -391,13 +391,13 @@ export class ParamsConfiguratorView {
   async _submitWrite(item, requestedValue, feedbackEl, metaRowEl) {
     if (!Number.isFinite(requestedValue)) {
       feedbackEl.dataset.tone = "error";
-      feedbackEl.textContent = "لطفاً یک عدد معتبر وارد کنید.";
+      feedbackEl.textContent = "Enter a valid number.";
       return;
     }
     this._isBusy = true;
     this._refreshInterlockState();
     feedbackEl.dataset.tone = "pending";
-    feedbackEl.textContent = "در حال پشتیبان‌گیری، ارسال PARAM_SET و انتظار تأیید FC...";
+    feedbackEl.textContent = "Backing up, sending PARAM_SET and awaiting FC confirmation…";
     try {
       const response = await fetch(
         `./api/params/${encodeURIComponent(item.param_id)}`,
@@ -413,7 +413,7 @@ export class ParamsConfiguratorView {
       const data = await response.json();
       if (!response.ok) {
         feedbackEl.dataset.tone = "error";
-        feedbackEl.textContent = data.detail ?? "تغییر پارامتر رد شد.";
+        feedbackEl.textContent = data.detail ?? "The parameter change was rejected.";
         return;
       }
       item.current_value = data.confirmed_value;
@@ -425,14 +425,14 @@ export class ParamsConfiguratorView {
       }
       feedbackEl.dataset.tone = "ok";
       feedbackEl.textContent =
-        `تأیید شد (${data.attempts_used} تلاش): ${prevStr} ← ${confirmedStr} ${item.unit}`;
+        `Confirmed in ${data.attempts_used} attempt(s): ${prevStr} → ${confirmedStr} ${item.unit}`;
       this._setNote(
-        `پارامتر ${item.param_id} با موفقیت روی ${confirmedStr} تنظیم و در لاگ ثبت شد.`,
+        `${item.param_id} set to ${confirmedStr} and recorded in the audit log.`,
         "ok",
       );
     } catch {
       feedbackEl.dataset.tone = "error";
-      feedbackEl.textContent = "خطای شبکه هنگام ارسال پارامتر به سرور.";
+      feedbackEl.textContent = "Network error while sending the parameter to the server.";
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();
@@ -487,7 +487,7 @@ export class ParamsConfiguratorView {
   async _submitReboot(hasConfirmedPropsOff) {
     this._isBusy = true;
     this._refreshInterlockState();
-    const pendingMsg = "در حال ارسال فرمان تک‌مرحله‌ای ریبوت به کنترلر پرواز...";
+    const pendingMsg = "Sending the single-step reboot command to the flight controller…";
     this._setNote(pendingMsg, "pending");
     this._el.telemetryNoteEl.textContent = pendingMsg;
     try {
@@ -500,7 +500,7 @@ export class ParamsConfiguratorView {
       });
       const data = await response.json();
       if (!response.ok) {
-        const errText = data.detail ?? "فرمان ریبوت رد شد.";
+        const errText = data.detail ?? "The reboot command was rejected.";
         this._setNote(errText, "error");
         this._el.telemetryNoteEl.textContent = errText;
         return;
@@ -508,7 +508,7 @@ export class ParamsConfiguratorView {
       this._setNote(data.message_fa, "ok");
       this._el.telemetryNoteEl.textContent = data.message_fa;
     } catch {
-      const netErr = "خطای شبکه هنگام ارسال فرمان ریبوت به سرور.";
+      const netErr = "Network error while sending the reboot command.";
       this._setNote(netErr, "error");
       this._el.telemetryNoteEl.textContent = netErr;
     } finally {

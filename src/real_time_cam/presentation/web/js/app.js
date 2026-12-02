@@ -53,6 +53,9 @@ function bootstrapViewTabs(paramsView, logsView) {
     tabLiveBtn.dataset.active = String(target === "live");
     tabParamsBtn.dataset.active = String(target === "params");
     tabLogsBtn.dataset.active = String(target === "logs");
+    tabLiveBtn.setAttribute("aria-selected", String(target === "live"));
+    tabParamsBtn.setAttribute("aria-selected", String(target === "params"));
+    tabLogsBtn.setAttribute("aria-selected", String(target === "logs"));
     logsView.setTabVisible(target === "logs");
     if (target === "params") {
       void paramsView.loadCatalog();
@@ -86,15 +89,19 @@ function bootstrapPlayerApp() {
     videoEl: elements.videoEl,
     stageEl: elements.videoStageEl,
     buttonEl: rotateBtnEl,
-    labelFa: "چرخش تصویر",
+    valueEl: document.getElementById("rotate-value"),
+    label: "Rotate operator view",
   });
   const whepClient = new WhepPlayerClient({
-    onStateChange: (state, messageFa) => view.renderState(state, messageFa),
+    onStateChange: (state, message) => {
+      view.renderState(state, message);
+      elements.videoStageEl.dataset.playerState = state;
+    },
     onMediaStream: (stream) => view.attachStream(stream),
   });
 
   elements.whepUrlInputEl.value = buildDefaultWhepUrl(window.location);
-  view.renderState(PlayerState.IDLE, "آماده برقراری ارتباط با دوربین کوادکوپتر.");
+  view.renderState(PlayerState.IDLE, "Standing by for the first media connection.");
 
   elements.videoEl.addEventListener("loadedmetadata", () => {
     view.refreshDecodedResolution();
@@ -111,7 +118,7 @@ function bootstrapPlayerApp() {
   elements.connectBtnEl.addEventListener("click", () => {
     const targetUrl = elements.whepUrlInputEl.value.trim();
     if (!targetUrl) {
-      view.renderState(PlayerState.ERROR, "لطفاً آدرس WHEP سرور را وارد کنید.");
+      view.renderState(PlayerState.ERROR, "Enter the WHEP endpoint of the media relay first.");
       return;
     }
     void whepClient.connect(targetUrl);
@@ -134,7 +141,24 @@ function bootstrapPlayerApp() {
     void whepClient.disconnect(false);
   });
 
+  bootstrapMissionClock();
+
   void whepClient.connect(elements.whepUrlInputEl.value);
+}
+
+/**
+ * Keep the top-bar clock in the operator's local time, once per second.
+ */
+function bootstrapMissionClock() {
+  const clockEl = document.getElementById("mission-clock");
+  if (!clockEl) {
+    return;
+  }
+  const paint = () => {
+    clockEl.textContent = new Date().toLocaleTimeString("en-GB", { hour12: false });
+  };
+  paint();
+  window.setInterval(paint, 1000);
 }
 
 /**

@@ -4,7 +4,7 @@
  * Keeps all HTML element mutations isolated from WebRTC protocol logic.
  */
 
-import { PlayerState, STATE_LABELS_FA } from "./constants.js";
+import { PlayerState, STATE_LABELS } from "./constants.js";
 
 /**
  * @typedef {Object} PlayerDomElements
@@ -32,14 +32,14 @@ export class PlayerUiView {
    * Update state badge, status banner, and control button availability.
    *
    * @param {string} state
-   * @param {string} messageFa
+   * @param {string} message
    */
-  renderState(state, messageFa) {
-    const labelFa = STATE_LABELS_FA[state] ?? STATE_LABELS_FA[PlayerState.IDLE];
-    this._el.stateBadgeEl.textContent = labelFa;
+  renderState(state, message) {
+    const label = STATE_LABELS[state] ?? STATE_LABELS[PlayerState.IDLE];
+    this._el.stateBadgeEl.textContent = label;
     this._el.stateBadgeEl.dataset.state = state;
 
-    this._el.statusBannerEl.textContent = messageFa;
+    this._el.statusBannerEl.textContent = message;
     this._el.statusBannerEl.dataset.state = state;
 
     const isConnecting = state === PlayerState.CONNECTING;
@@ -48,7 +48,7 @@ export class PlayerUiView {
     this._el.disconnectBtnEl.disabled = !isActive;
 
     if (state !== PlayerState.LIVE) {
-      this._el.resolutionPillEl.textContent = "—";
+      this._el.resolutionPillEl.textContent = "0 × 0 px";
     }
   }
 
@@ -65,7 +65,7 @@ export class PlayerUiView {
     videoEl.play().catch(() => {
       this.renderState(
         PlayerState.ERROR,
-        "مرورگر پخش خودکار ویدیو را مسدود کرد؛ روی دکمه اتصال کلیک کنید.",
+        "The browser blocked autoplay. Press Connect to start playback.",
       );
     });
   }
@@ -75,7 +75,7 @@ export class PlayerUiView {
    */
   clearVideo() {
     this._el.videoEl.srcObject = null;
-    this._el.resolutionPillEl.textContent = "—";
+    this._el.resolutionPillEl.textContent = "0 × 0 px";
   }
 
   /**

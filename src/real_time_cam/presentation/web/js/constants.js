@@ -20,14 +20,14 @@ export const PlayerState = Object.freeze({
 });
 
 /**
- * State labels in Persian for the GCS status badge.
+ * Short operator-facing state labels for the video OSD badge.
  * @type {Readonly<Record<string, string>>}
  */
-export const STATE_LABELS_FA = Object.freeze({
-  [PlayerState.IDLE]: "آماده اتصال",
-  [PlayerState.CONNECTING]: "در حال اتصال...",
-  [PlayerState.LIVE]: "پخش زنده",
-  [PlayerState.ERROR]: "خطای ارتباط",
+export const STATE_LABELS = Object.freeze({
+  [PlayerState.IDLE]: "Standby",
+  [PlayerState.CONNECTING]: "Linking",
+  [PlayerState.LIVE]: "Live",
+  [PlayerState.ERROR]: "Link error",
 });
 
 /**

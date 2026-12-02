@@ -10,11 +10,11 @@ const MAX_DOM_ROWS = 400;
 const SCROLL_BOTTOM_SLACK_PX = 36;
 const WARNING_SEVERITY_MAX = 4;
 
-/** @type {Readonly<Record<string, { labelFa: string, maxSeverity: number }>>} */
+/** @type {Readonly<Record<string, { label: string, maxSeverity: number }>>} */
 const SEVERITY_FILTERS = Object.freeze({
-  all: { labelFa: "همه سطوح", maxSeverity: 7 },
-  warning: { labelFa: "هشدار به بالا (Warning+)", maxSeverity: 4 },
-  error: { labelFa: "فقط خطا و بحرانی (Error+)", maxSeverity: 3 },
+  all: { label: "All levels", maxSeverity: 7 },
+  warning: { label: "Warning and above", maxSeverity: 4 },
+  error: { label: "Error and above", maxSeverity: 3 },
 });
 
 /**
@@ -107,7 +107,7 @@ export class FcLogsView {
    */
   renderConnectionState(connected) {
     const badge = this._el.streamBadgeEl;
-    badge.textContent = connected ? "استریم زنده متصل" : "در حال اتصال مجدد...";
+    badge.textContent = connected ? "Streaming live" : "Reconnecting…";
     badge.dataset.state = connected ? "live" : "connecting";
   }
 
@@ -303,7 +303,7 @@ export class FcLogsView {
       btn.type = "button";
       btn.className = "category-tab";
       btn.dataset.active = String(this._activeFilter === key);
-      btn.textContent = cfg.labelFa;
+      btn.textContent = cfg.label;
       btn.addEventListener("click", () => {
         this._activeFilter = key;
         this._renderFilterButtons();
@@ -318,8 +318,8 @@ export class FcLogsView {
     const btn = this._el.autoScrollBtnEl;
     btn.dataset.active = String(this._autoScroll);
     btn.textContent = this._autoScroll
-      ? "اسکرول خودکار: روشن"
-      : "اسکرول متوقف شد (پرش به آخر ↓)";
+      ? "Autoscroll: on"
+      : "Autoscroll paused (jump to latest ↓)";
   }
 
   /** @private */
@@ -328,10 +328,16 @@ export class FcLogsView {
     if (this._unreadAlertCount <= 0) {
       badge.hidden = true;
       badge.textContent = "0";
+      badge.removeAttribute("aria-label");
       return;
     }
     badge.hidden = false;
     badge.textContent = String(this._unreadAlertCount);
+    // Contextual announcement instead of a bare number (UX: live badge updates).
+    badge.setAttribute(
+      "aria-label",
+      `${this._unreadAlertCount} new alert messages`,
+    );
   }
 
   /**
@@ -349,7 +355,7 @@ export class FcLogsView {
   _refreshCountAndEmptyState() {
     const shown = this._el.viewportEl.childElementCount;
     this._el.countLabelEl.textContent =
-      `نمایش ${shown} از ${this._entries.length} پیام دریافت‌شده`;
+      `Showing ${shown} of ${this._entries.length} received messages`;
     this._el.emptyHintEl.hidden = shown > 0;
   }
 

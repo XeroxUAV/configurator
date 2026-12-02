@@ -14,17 +14,17 @@ import {
 
 /**
  * @typedef {Object} WhepClientCallbacks
- * @property {(state: string, messageFa: string) => void} onStateChange
+ * @property {(state: string, message: string) => void} onStateChange
  * @property {(stream: MediaStream) => void} onMediaStream
  */
 
 export class WhepHandshakeError extends Error {
   /**
-   * @param {string} messageFa - User-facing Persian explanation.
+   * @param {string} message - Operator-facing explanation.
    * @param {number | null} [httpStatus=null] - HTTP status code if available.
    */
-  constructor(messageFa, httpStatus = null) {
-    super(messageFa);
+  constructor(message, httpStatus = null) {
+    super(message);
     this.name = "WhepHandshakeError";
     this.httpStatus = httpStatus;
   }
@@ -71,12 +71,12 @@ export function waitForIceGatheringComplete(
  */
 export function describeHttpFailureFa(status) {
   if (status === HTTP_STATUS_NOT_FOUND) {
-    return "سرور MediaMTX روشن است، اما هنوز تصویری روی مسیر cam ارسال نمی‌شود (اسکریپت رزبری‌پای را بررسی کنید).";
+    return "The media relay is reachable but nothing is publishing on /cam yet — check the Pi push script.";
   }
   if (status === HTTP_STATUS_UNAUTHORIZED || status === HTTP_STATUS_FORBIDDEN) {
-    return "دسترسی به جریان ویدیو مجاز نیست (خطای احراز هویت).";
+    return "The media relay refused this session (authorization error).";
   }
-  return `پاسخ غیرمنتظره از سرور MediaMTX (کد HTTP ${status}).`;
+  return `Unexpected response from the media relay (HTTP ${status}).`;
 }
 
 /**
@@ -120,7 +120,7 @@ export class WhepPlayerClient {
     await this.disconnect(false);
     this._callbacks.onStateChange(
       PlayerState.CONNECTING,
-      "در حال مذاکره WebRTC (WHEP) با سرور رسانه...",
+      "Negotiating WebRTC session with the media relay…",
     );
 
     const peerConnection = new RTCPeerConnection({ iceServers: [] });
@@ -139,11 +139,11 @@ export class WhepPlayerClient {
       });
     } catch (err) {
       await this.disconnect(false);
-      const messageFa =
+      const failureText =
         err instanceof WhepHandshakeError
           ? err.message
-          : "امکان برقراری ارتباط با سرور MediaMTX وجود ندارد؛ روشن بودن سرور و آدرس WHEP را بررسی کنید.";
-      this._callbacks.onStateChange(PlayerState.ERROR, messageFa);
+          : "Cannot reach the media relay. Verify it is running and that the WHEP endpoint is correct.";
+      this._callbacks.onStateChange(PlayerState.ERROR, failureText);
     }
   }
 
@@ -169,7 +169,7 @@ export class WhepPlayerClient {
       }
     }
     if (shouldEmitIdle) {
-      this._callbacks.onStateChange(PlayerState.IDLE, "پخش متوقف شد.");
+      this._callbacks.onStateChange(PlayerState.IDLE, "Stream stopped by operator.");
     }
   }
 
@@ -186,7 +186,7 @@ export class WhepPlayerClient {
 
     const localDesc = peerConnection.localDescription;
     if (!localDesc || !localDesc.sdp) {
-      throw new WhepHandshakeError("تولید پیشنهاد SDP در مرورگر ناموفق بود.");
+      throw new WhepHandshakeError("The browser failed to build a local SDP offer.");
     }
 
     const response = await globalThis.fetch(whepEndpointUrl, {
@@ -228,14 +228,14 @@ export class WhepPlayerClient {
       if (connState === "connected") {
         this._callbacks.onStateChange(
           PlayerState.LIVE,
-          "ارتباط مستقیم WebRTC برقرار شد.",
+          "Direct WebRTC link established. Decoding the live feed.",
         );
         return;
       }
       if (connState === "failed" || connState === "disconnected") {
         this._callbacks.onStateChange(
           PlayerState.ERROR,
-          "ارتباط زنده تصویر قطع شد؛ وضعیت شبکه یا ارسال رزبری‌پای را بررسی کنید.",
+          "Live link dropped. Check the LAN and the encoder on the aircraft.",
         );
       }
     });

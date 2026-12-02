@@ -126,12 +126,12 @@ def test_origin_policy(
 
 
 def test_static_web_page_is_served_at_root() -> None:
-    """Verify the existing Persian page is served by the backend."""
+    """Verify the English operator page is served by the backend."""
     with _make_client(FakeVehicleLink()) as client:
         response = client.get("/")
 
     assert response.status_code == 200  # noqa: PLR2004
-    assert 'dir="rtl"' in response.text
+    assert 'dir="ltr"' in response.text
 
 
 def test_cli_selects_demo_or_mavlink_link() -> None:

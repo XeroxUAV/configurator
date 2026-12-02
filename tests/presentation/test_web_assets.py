@@ -45,12 +45,12 @@ def test_web_asset_exists_and_has_no_cdn_or_hardcoded_lan_ip(
     assert HARDCODED_LAN_IP_PATTERN.search(content) is None
 
 
-def test_index_html_declares_persian_rtl_video_and_es_module_entry() -> None:
-    """Verify index.html wires RTL Persian attributes, muted live video, and app.js."""
+def test_index_html_declares_english_ltr_video_and_es_module_entry() -> None:
+    """Verify index.html wires English LTR attributes, muted live video, and app.js."""
     html_text = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
 
-    assert 'lang="fa"' in html_text
-    assert 'dir="rtl"' in html_text
+    assert 'lang="en"' in html_text
+    assert 'dir="ltr"' in html_text
     assert 'id="live-video"' in html_text
     assert 'type="module" src="./js/app.js"' in html_text
 

@@ -1,265 +1,517 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ایستگاه کنترل تصویر و پارامتر کوادکوپتر — XeroxUAV</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#06080a" />
+    <meta
+      name="description"
+      content="XeroxUAV ground control station: low-latency WHEP video, live MAVLink telemetry, guarded flight-controller parameters and real-time FC logs."
+    />
+    <title>XeroxUAV · Ground Control Station</title>
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-tag">XeroxUAV · GCS</span>
-        <h1 class="brand-title">ایستگاه زمینی کوادکوپتر — ویدیو، تله‌متری و پیکربندی FC</h1>
-      </div>
+    <!-- Inline icon sprite: the station must run with zero network access. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-live" viewBox="0 0 24 24">
+        <rect x="2.5" y="4.5" width="19" height="13" rx="2.5" />
+        <path d="M8.5 20.5h7M12 17.5v3" />
+      </symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24">
+        <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="12" r="2" />
+        <circle cx="17" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24">
+        <rect x="2.5" y="4" width="19" height="16" rx="2.5" />
+        <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5" />
+      </symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24">
+        <path d="M4.5 15.5a10 10 0 0 1 15 0M8 12a6 6 0 0 1 8 0M11 8.6a2.6 2.6 0 0 1 2 0" />
+        <circle cx="12" cy="18" r="1.4" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24">
+        <rect x="6" y="6" width="12" height="12" rx="2.5" />
+      </symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24">
+        <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+        <path d="M20.5 4v4.2h-4.2" />
+      </symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24">
+        <path d="M9 4.5H4.5V9M15 4.5h4.5V9M15 19.5h4.5V15M9 19.5H4.5V15" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M3.8 12a8.2 8.2 0 0 1 13.9-5.9L20 8.4" />
+        <path d="M20.2 4v4.4h-4.3" />
+        <path d="M20.2 12a8.2 8.2 0 0 1-13.9 5.9L4 15.6" />
+        <path d="M3.8 20v-4.4h4.3" />
+      </symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24">
+        <path d="M13.2 2.5 4.8 13.4h5.6l-1.6 8.1 8.4-11.1h-5.5z" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.8" cy="10.8" r="6.3" />
+        <path d="M15.6 15.6 20.5 20.5" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 3.5v11M7.6 10.3 12 14.7l4.4-4.4M4.5 19.5h15" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="M9 5.5 15.5 12 9 18.5" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3.2 19.5 6v5.6c0 4.4-3 7.6-7.5 9.2-4.5-1.6-7.5-4.8-7.5-9.2V6z" />
+        <path d="M8.8 12.1l2.2 2.2 4.2-4.4" />
+      </symbol>
+      <symbol id="i-drone" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3.1" />
+        <path d="M7.2 7.2 4.4 4.4M16.8 7.2l2.8-2.8M7.2 16.8 4.4 19.6M16.8 16.8l2.8 2.8" />
+        <circle cx="3.2" cy="3.2" r="1.6" />
+        <circle cx="20.8" cy="3.2" r="1.6" />
+        <circle cx="3.2" cy="20.8" r="1.6" />
+        <circle cx="20.8" cy="20.8" r="1.6" />
+      </symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24">
+        <path d="M3.5 8.5h3l1.4-2h8.2l1.4 2h3v11h-17z" />
+        <circle cx="12" cy="13.6" r="3.4" />
+      </symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24">
+        <path d="M12 3.8 21 19.5H3z" />
+        <path d="M12 9.4v4.3M12 16.6v.1" />
+      </symbol>
+    </svg>
 
-      <nav class="mode-nav" aria-label="بخش‌های ایستگاه زمینی">
-        <button id="tab-live-btn" type="button" class="mode-tab" data-active="true">
-          پخش زنده و تله‌متری
-        </button>
-        <button id="tab-params-btn" type="button" class="mode-tab" data-active="false">
-          پیکربندی پارامترهای FC
-        </button>
-        <button id="tab-logs-btn" type="button" class="mode-tab" data-active="false">
-          <span>لاگ زنده FC</span>
-          <span id="tab-logs-badge" class="tab-alert-pill" hidden>0</span>
-        </button>
-      </nav>
+    <div class="shell">
+      <!-- ───────────────────────────── top bar ───────────────────────────── -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="icon icon-lg"><use href="#i-drone" /></svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">XEROX<span class="brand-name-accent">UAV</span></span>
+            <span class="brand-sub">Ground Control Station</span>
+          </span>
+        </div>
 
-      <div class="topbar-actions">
-        <button id="rotate-btn" type="button" class="btn">
-          چرخش تصویر: 0°
-        </button>
-        <button id="fullscreen-btn" type="button" class="btn">
-          تمام‌صفحه
-        </button>
-      </div>
-    </header>
-
-    <main class="workspace">
-      <div id="live-view-section" class="view-section">
-        <section class="connection-bar" aria-label="تنظیم آدرس سرور رسانه">
-          <label for="whep-url-input" class="connection-label">
-            آدرس WHEP:
-          </label>
-          <input
-            id="whep-url-input"
-            class="url-input"
-            type="url"
-            spellcheck="false"
-            autocomplete="off"
-          />
-          <button id="connect-btn" type="button" class="btn btn-primary">
-            اتصال زنده
+        <nav class="mode-nav" role="tablist" aria-label="Workspace sections">
+          <button
+            id="tab-live-btn"
+            type="button"
+            class="mode-tab"
+            role="tab"
+            aria-selected="true"
+            data-active="true"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-live" /></svg>
+            <span>Live Ops</span>
           </button>
-          <button id="disconnect-btn" type="button" class="btn" disabled>
-            قطع اتصال
+          <button
+            id="tab-params-btn"
+            type="button"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            data-active="false"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg>
+            <span>Parameters</span>
           </button>
+          <button
+            id="tab-logs-btn"
+            type="button"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            data-active="false"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg>
+            <span>FC Logs</span>
+            <span id="tab-logs-badge" class="tab-pill" hidden>0</span>
+          </button>
+        </nav>
+
+        <div class="topbar-meta">
+          <div class="clock">
+            <span class="clock-label">Local</span>
+            <span id="mission-clock" class="clock-value">--:--:--</span>
+          </div>
+          <span class="topbar-rule" aria-hidden="true"></span>
+          <span class="topbar-tag">Bench Mode · Read/Write Guarded</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- ─────────────────────────── live ops ─────────────────────────── -->
+        <div id="live-view-section" class="view-section live-view">
+          <div class="live-grid">
+            <div class="live-main">
+              <section
+                id="video-stage"
+                class="stage"
+                data-player-state="idle"
+                aria-label="Live camera feed"
+              >
+                <video id="live-video" class="stage-video" autoplay playsinline muted></video>
+
+                <div class="stage-vignette" aria-hidden="true"></div>
+                <div class="stage-scan" aria-hidden="true"></div>
+                <div class="stage-brackets" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                </div>
+
+                <!-- heads-up display -->
+                <div class="osd osd-top">
+                  <span id="connection-badge" class="chip" data-state="idle">Standby</span>
+                  <div class="osd-cluster">
+                    <span id="resolution-pill" class="chip chip-ghost">0 × 0 px</span>
+                    <span class="chip chip-ghost chip-rec">
+                      <span class="rec-dot" aria-hidden="true"></span> CAM&nbsp;1
+                    </span>
+                  </div>
+                </div>
+
+                <!-- altitude ladder (left edge) -->
+                <div class="osd osd-tape osd-tape-left" aria-hidden="true">
+                  <div class="tape" data-tape="alt">
+                    <div class="tape-track" id="alt-tape-track"></div>
+                    <div class="tape-caret"></div>
+                    <div class="tape-caption">ALT · m</div>
+                  </div>
+                </div>
+
+                <!-- ground-speed ladder (right edge) -->
+                <div class="osd osd-tape osd-tape-right" aria-hidden="true">
+                  <div class="tape" data-tape="spd">
+                    <div class="tape-track" id="spd-tape-track"></div>
+                    <div class="tape-caret"></div>
+                    <div class="tape-caption">SPD · m/s</div>
+                  </div>
+                </div>
+
+                <!-- heading ribbon (bottom edge) -->
+                <div class="osd osd-heading" aria-hidden="true">
+                  <div class="heading-tape">
+                    <div class="heading-track" id="heading-tape-track"></div>
+                    <div class="heading-caret"></div>
+                  </div>
+                  <div class="heading-readout">
+                    <span id="hdg-value">---</span><span class="heading-unit">°</span>
+                    <span id="hdg-cardinal" class="heading-cardinal">---</span>
+                  </div>
+                </div>
+
+                <!-- reticle / awaiting-uplink placeholder -->
+                <div class="stage-idle" aria-hidden="true">
+                  <div class="reticle">
+                    <span class="reticle-ring reticle-ring-outer"></span>
+                    <span class="reticle-ring reticle-ring-inner"></span>
+                    <span class="reticle-tick reticle-tick-n"></span>
+                    <span class="reticle-tick reticle-tick-e"></span>
+                    <span class="reticle-tick reticle-tick-s"></span>
+                    <span class="reticle-tick reticle-tick-w"></span>
+                    <span class="reticle-cross"></span>
+                  </div>
+                  <p class="stage-idle-title">Awaiting media uplink</p>
+                  <p class="stage-idle-text">
+                    The WHEP player negotiates with the media relay on connect. Nothing is being
+                    decoded yet.
+                  </p>
+                </div>
+              </section>
+
+              <!-- connection dock -->
+              <section class="dock" aria-label="Media relay endpoint">
+                <div class="dock-field">
+                  <label class="dock-label" for="whep-url-input">WHEP endpoint</label>
+                  <div class="dock-input-wrap">
+                    <svg class="icon dock-input-icon" aria-hidden="true"><use href="#i-signal" /></svg>
+                    <input
+                      id="whep-url-input"
+                      class="dock-input"
+                      type="url"
+                      spellcheck="false"
+                      autocomplete="off"
+                      placeholder="media-relay-host:8889/cam/whep"
+                    />
+                  </div>
+                </div>
+                <div class="dock-actions">
+                  <button id="connect-btn" type="button" class="btn btn-primary">
+                    <svg class="icon" aria-hidden="true"><use href="#i-signal" /></svg>
+                    Connect
+                  </button>
+                  <button id="disconnect-btn" type="button" class="btn" disabled>
+                    <svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg>
+                    Disconnect
+                  </button>
+                  <span class="dock-divider" aria-hidden="true"></span>
+                  <button id="rotate-btn" type="button" class="btn btn-icon" title="Rotate the operator view">
+                    <svg class="icon" aria-hidden="true"><use href="#i-rotate" /></svg>
+                    <span id="rotate-value" class="btn-icon-value">0°</span>
+                  </button>
+                  <button id="fullscreen-btn" type="button" class="btn btn-icon" title="Fullscreen">
+                    <svg class="icon" aria-hidden="true"><use href="#i-expand" /></svg>
+                  </button>
+                </div>
+                <p id="status-banner" class="status-banner" data-state="idle" role="status" aria-live="polite">
+                  Standing by for the first media connection.
+                </p>
+              </section>
+            </div>
+
+            <!-- telemetry rail -->
+            <aside
+              id="telemetry-panel"
+              class="rail"
+              data-link-state="disconnected"
+              aria-label="Live flight-controller telemetry"
+            >
+              <header class="rail-head">
+                <div class="rail-title">
+                  <h2>Flight Telemetry</h2>
+                  <span id="link-badge" class="chip" data-state="disconnected">Offline</span>
+                </div>
+                <div class="arm-banner">
+                  <span class="arm-label">Arm state</span>
+                  <span id="tm-armed" class="arm-value" data-tone="safe">—</span>
+                </div>
+              </header>
+
+              <div class="inst-row">
+                <figure class="inst-card inst-attitude">
+                  <figcaption class="inst-caption">Attitude</figcaption>
+                  <svg class="attitude" viewBox="0 0 200 200" role="img" aria-label="Artificial horizon">
+                    <defs>
+                      <clipPath id="att-clip">
+                        <circle cx="100" cy="100" r="78" />
+                      </clipPath>
+                    </defs>
+                    <circle class="att-bezel" cx="100" cy="100" r="86" />
+                    <g clip-path="url(#att-clip)">
+                      <g id="att-rotor">
+                        <rect class="att-sky" x="10" y="-160" width="180" height="260" />
+                        <rect class="att-ground" x="10" y="100" width="180" height="260" />
+                        <line class="att-horizon-line" x1="10" y1="100" x2="190" y2="100" />
+                        <g id="att-ladder"></g>
+                      </g>
+                    </g>
+                    <g class="att-fixed">
+                      <path class="att-pointer" d="M78 100h14l8 10 8-10h14" />
+                      <circle class="att-hub" cx="100" cy="100" r="2.6" />
+                    </g>
+                    <g id="att-roll-marks"></g>
+                    <path id="att-roll-pointer" class="att-roll-pointer" d="M100 16l6 10h-12z" />
+                  </svg>
+                </figure>
+
+                <figure class="inst-card inst-battery">
+                  <figcaption class="inst-caption">Battery</figcaption>
+                  <svg class="battery-arc" viewBox="0 0 120 120" role="img" aria-label="Battery remaining">
+                    <circle class="batt-track" cx="60" cy="60" r="46" />
+                    <circle id="batt-arc" class="batt-fill" cx="60" cy="60" r="46" />
+                  </svg>
+                  <div class="batt-readout">
+                    <span id="batt-percent-big" class="batt-percent">--</span>
+                    <span class="batt-unit">%</span>
+                  </div>
+                  <div class="batt-volts">
+                    <span id="tm-battery-voltage">—</span><span class="unit">V</span>
+                  </div>
+                </figure>
+              </div>
+
+              <dl class="readouts">
+                <div class="readout readout-mode">
+                  <dt>Flight mode</dt>
+                  <dd><span id="tm-mode" class="readout-value readout-text">—</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Battery</dt>
+                  <dd>
+                    <span id="tm-battery-remaining" class="readout-value">—</span>
+                    <span class="unit">%</span>
+                  </dd>
+                </div>
+                <div class="readout">
+                  <dt>Roll</dt>
+                  <dd><span id="tm-roll" class="readout-value">—</span><span class="unit">deg</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Pitch</dt>
+                  <dd><span id="tm-pitch" class="readout-value">—</span><span class="unit">deg</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Heading</dt>
+                  <dd><span id="tm-yaw" class="readout-value">—</span><span class="unit">deg</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Altitude</dt>
+                  <dd><span id="tm-altitude" class="readout-value">—</span><span class="unit">m</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Ground speed</dt>
+                  <dd>
+                    <span id="tm-ground-speed" class="readout-value">—</span><span class="unit">m/s</span>
+                  </dd>
+                </div>
+                <div class="readout">
+                  <dt>Data age</dt>
+                  <dd><span id="tm-data-age" class="readout-value">—</span><span class="unit">s</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Packet loss</dt>
+                  <dd>
+                    <span id="tm-packet-loss" class="readout-value">—</span><span class="unit">%</span>
+                  </dd>
+                </div>
+                <div class="readout">
+                  <dt>Latitude</dt>
+                  <dd><span id="tm-latitude" class="readout-value readout-coord">—</span></dd>
+                </div>
+                <div class="readout">
+                  <dt>Longitude</dt>
+                  <dd><span id="tm-longitude" class="readout-value readout-coord">—</span></dd>
+                </div>
+              </dl>
+
+              <div class="rail-ticker">
+                <span class="ticker-label">Last FC message</span>
+                <code id="tm-last-log" class="ticker-text" data-tone="info">—</code>
+              </div>
+
+              <div class="rail-foot">
+                <button id="tm-reboot-btn" type="button" class="btn btn-danger btn-block" disabled>
+                  <svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg>
+                  Reboot FC (silence buzzer)
+                </button>
+                <p id="telemetry-note" class="rail-note" role="status" aria-live="polite">
+                  Opening telemetry socket…
+                </p>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ─────────────────────────── parameters ─────────────────────────── -->
+        <section
+          id="params-view-section"
+          class="view-section params-section"
+          aria-label="Guarded flight-controller parameter configuration"
+          hidden
+        >
+          <div class="safety-panel">
+            <div class="safety-head">
+              <span class="safety-icon" aria-hidden="true">
+                <svg class="icon icon-lg"><use href="#i-shield" /></svg>
+              </span>
+              <div class="safety-copy">
+                <h2>Guarded ArduCopter parameter tuning</h2>
+                <p>
+                  Writes are accepted only while the flight controller is DISARMED, one parameter at
+                  a time, with an automatic backup and a round-trip PARAM_VALUE confirmation.
+                </p>
+              </div>
+              <span id="params-access-badge" class="chip" data-state="idle">Checking safety state…</span>
+            </div>
+
+            <div class="safety-controls">
+              <label class="switch" for="props-off-checkbox">
+                <input id="props-off-checkbox" type="checkbox" class="switch-input" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                <span class="switch-text">
+                  I confirm the propellers are physically removed
+                  <em>Golden safety rule — bench tests only.</em>
+                </span>
+              </label>
+
+              <div class="safety-actions">
+                <button id="refresh-params-btn" type="button" class="btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>
+                  Re-read from FC
+                </button>
+                <button id="reboot-fc-btn" type="button" class="btn btn-danger" disabled>
+                  <svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg>
+                  Reboot FC
+                </button>
+              </div>
+            </div>
+
+            <p id="params-status-note" class="inline-note" role="status" aria-live="polite">
+              Allow-listed parameter catalog loaded.
+            </p>
+          </div>
+
+          <div id="params-category-tabs" class="chip-row" role="tablist" aria-label="Parameter groups"></div>
+          <div id="params-grid" class="params-grid"></div>
         </section>
 
-        <div class="stage-row">
-          <section id="video-stage" class="video-stage" aria-label="تصویر زنده دوربین">
-            <video id="live-video" class="live-video" autoplay playsinline muted></video>
-            <div class="hud-overlay">
-              <span id="connection-badge" class="badge" data-state="idle">
-                آماده اتصال
-              </span>
-              <span id="resolution-pill" class="hud-pill">—</span>
+        <!-- ───────────────────────────── FC logs ───────────────────────────── -->
+        <section
+          id="logs-view-section"
+          class="view-section logs-section"
+          aria-label="Real-time flight-controller log console"
+          hidden
+        >
+          <div class="logs-head">
+            <div class="logs-head-main">
+              <h2>Real-time FC message console</h2>
+              <p id="logs-count-label" class="logs-sub">Showing 0 of 0 received messages</p>
             </div>
-          </section>
-
-          <aside
-            id="telemetry-panel"
-            class="telemetry-panel"
-            data-link-state="disconnected"
-            aria-label="داده‌ی زنده‌ی کنترلر پرواز"
-          >
-            <div class="telemetry-header">
-              <h2 class="telemetry-title">تله‌متری FC</h2>
-              <span id="link-badge" class="badge" data-state="disconnected">
-                قطع
-              </span>
-            </div>
-            <dl class="telemetry-grid">
-              <div class="telemetry-item">
-                <dt>وضعیت موتور</dt>
-                <dd><span id="tm-armed" class="telemetry-value">—</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>مود پرواز</dt>
-                <dd><span id="tm-mode" class="telemetry-value">—</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>ولتاژ باتری</dt>
-                <dd><span id="tm-battery-voltage" class="telemetry-value">—</span><span class="telemetry-unit">V</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>شارژ باتری</dt>
-                <dd><span id="tm-battery-remaining" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>Roll</dt>
-                <dd><span id="tm-roll" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>Pitch</dt>
-                <dd><span id="tm-pitch" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>Heading</dt>
-                <dd><span id="tm-yaw" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>ارتفاع از خانه</dt>
-                <dd><span id="tm-altitude" class="telemetry-value">—</span><span class="telemetry-unit">m</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>سرعت زمینی</dt>
-                <dd><span id="tm-ground-speed" class="telemetry-value">—</span><span class="telemetry-unit">m/s</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>عرض جغرافیایی</dt>
-                <dd><span id="tm-latitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>طول جغرافیایی</dt>
-                <dd><span id="tm-longitude" class="telemetry-value">—</span><span class="telemetry-unit">deg</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>سنِ داده</dt>
-                <dd><span id="tm-data-age" class="telemetry-value">—</span><span class="telemetry-unit">s</span></dd>
-              </div>
-              <div class="telemetry-item">
-                <dt>بسته‌ی گم‌شده</dt>
-                <dd><span id="tm-packet-loss" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
-              </div>
-            </dl>
-            <div class="telemetry-last-log-box">
-              <span class="telemetry-last-log-label">آخرین پیام FC:</span>
-              <code id="tm-last-log" class="telemetry-last-log-text" data-tone="info">—</code>
-            </div>
-            <div class="telemetry-actions">
-              <button
-                id="tm-reboot-btn"
-                type="button"
-                class="btn btn-danger-outline"
-                disabled
-              >
-                ریبوت FC (قطع بوق)
-              </button>
-            </div>
-            <p id="telemetry-note" class="telemetry-note" role="status" aria-live="polite">
-              در حال اتصال به بک‌اند تله‌متری...
-            </p>
-          </aside>
-        </div>
-
-        <p id="status-banner" class="status-banner" role="status" aria-live="polite">
-          در حال بارگذاری پخش‌کننده...
-        </p>
-      </div>
-
-      <section
-        id="params-view-section"
-        class="view-section params-section"
-        aria-label="پیکربندی ایمن پارامترهای کنترلر پرواز"
-        hidden
-      >
-        <div class="params-safety-bar">
-          <div class="params-safety-head">
-            <div>
-              <h2 class="params-heading">پیکربندی ایمن پارامترهای پرکاربرد ArduCopter</h2>
-              <p class="params-subheading">
-                تغییر فقط در حالت نامسلح (DISARMED)، تک‌به‌تک، با پشتیبان‌گیری خودکار و تأیید بازگشتی PARAM_VALUE انجام می‌شود.
-              </p>
-            </div>
-            <span id="params-access-badge" class="badge" data-state="idle">
-              در حال بررسی وضعیت ایمنی...
-            </span>
-          </div>
-
-          <div class="params-safety-controls">
-            <label class="safety-checkbox-label" for="props-off-checkbox">
-              <input id="props-off-checkbox" type="checkbox" />
-              <span>تأیید می‌کنم ملخ‌ها فیزیکی از روی موتورها باز شده‌اند (قانون طلایی ایمنی)</span>
-            </label>
-            <div class="params-action-group">
-              <button id="refresh-params-btn" type="button" class="btn">
-                خواندن مجدد مقادیر از FC
-              </button>
-              <button id="reboot-fc-btn" type="button" class="btn btn-danger-outline" disabled>
-                ریبوت کنترلر پرواز (قطع بوق)
-              </button>
-            </div>
-          </div>
-
-          <p id="params-status-note" class="params-status-note" role="status" aria-live="polite">
-            فهرست پارامترهای مجاز بارگذاری شد.
-          </p>
-        </div>
-
-        <div id="params-category-tabs" class="params-category-tabs" role="tablist"></div>
-
-        <div id="params-grid" class="params-grid"></div>
-      </section>
-
-      <section
-        id="logs-view-section"
-        class="view-section logs-section"
-        aria-label="کنسول لاگ زنده کنترلر پرواز"
-        hidden
-      >
-        <div class="logs-header-bar">
-          <div class="logs-header-top">
-            <div>
-              <h2 class="params-heading">کنسول بلادرنگ پیام‌ها و لاگ کنترلر پرواز (STATUSTEXT &amp; Events)</h2>
-              <p id="logs-count-label" class="params-subheading">
-                نمایش 0 از 0 پیام دریافت‌شده
-              </p>
-            </div>
-            <span id="logs-stream-badge" class="badge" data-state="connecting">
-              در حال اتصال...
+            <span id="logs-stream-badge" class="chip" data-state="connecting">
+              <span class="rec-dot" aria-hidden="true"></span> Connecting…
             </span>
           </div>
 
           <div class="logs-toolbar">
-            <div id="logs-filter-tabs" class="params-category-tabs" role="tablist"></div>
-
-            <div class="logs-controls-group">
-              <input
-                id="logs-search-input"
-                type="search"
-                class="logs-search-input"
-                placeholder="جست‌وجوی فوری (مثلاً PreArm یا EKF)..."
-                spellcheck="false"
-                autocomplete="off"
-              />
+            <div id="logs-filter-tabs" class="chip-row" role="tablist" aria-label="Severity filters"></div>
+            <div class="logs-controls">
+              <div class="search-field">
+                <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+                <input
+                  id="logs-search-input"
+                  class="search-input"
+                  type="search"
+                  placeholder="Filter (PreArm, EKF, failsafe…)"
+                  spellcheck="false"
+                  autocomplete="off"
+                />
+              </div>
               <button id="logs-autoscroll-btn" type="button" class="btn" data-active="true">
-                اسکرول خودکار: روشن
+                Autoscroll: on
               </button>
-              <button id="logs-export-btn" type="button" class="btn">
-                دانلود فایل لاگ (.log)
+              <button id="logs-export-btn" type="button" class="btn btn-icon-text">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                Export
               </button>
-              <button id="logs-clear-btn" type="button" class="btn">
-                پاک‌سازی لاگ‌ها
+              <button id="logs-clear-btn" type="button" class="btn btn-icon-text">
+                <svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg>
+                Clear
               </button>
             </div>
           </div>
-        </div>
 
-        <div class="logs-terminal-card">
-          <p id="logs-empty-hint" class="logs-empty-hint">
-            هنوز پیامی مطابق فیلتر انتخابی دریافت نشده است.
-          </p>
-          <div
-            id="logs-viewport"
-            class="logs-viewport"
-            role="log"
-            aria-live="off"
-          ></div>
-        </div>
-      </section>
-    </main>
+          <div class="terminal">
+            <div class="terminal-bar" aria-hidden="true">
+              <span class="terminal-dot dot-red"></span>
+              <span class="terminal-dot dot-amber"></span>
+              <span class="terminal-dot dot-green"></span>
+              <span class="terminal-path">statustext · mavlink stream</span>
+            </div>
+            <p id="logs-empty-hint" class="terminal-empty">
+              No messages match the current filter yet.
+            </p>
+            <div id="logs-viewport" class="terminal-body" role="log" aria-live="off"></div>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <script type="module" src="./js/app.js"></script>
   </body>
