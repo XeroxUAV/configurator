@@ -20,6 +20,10 @@
         <button id="tab-params-btn" type="button" class="mode-tab" data-active="false">
           پیکربندی پارامترهای FC
         </button>
+        <button id="tab-logs-btn" type="button" class="mode-tab" data-active="false">
+          <span>لاگ زنده FC</span>
+          <span id="tab-logs-badge" class="tab-alert-pill" hidden>0</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -130,6 +134,10 @@
                 <dd><span id="tm-packet-loss" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
               </div>
             </dl>
+            <div class="telemetry-last-log-box">
+              <span class="telemetry-last-log-label">آخرین پیام FC:</span>
+              <code id="tm-last-log" class="telemetry-last-log-text" data-tone="info">—</code>
+            </div>
             <div class="telemetry-actions">
               <button
                 id="tm-reboot-btn"
@@ -193,6 +201,63 @@
         <div id="params-category-tabs" class="params-category-tabs" role="tablist"></div>
 
         <div id="params-grid" class="params-grid"></div>
+      </section>
+
+      <section
+        id="logs-view-section"
+        class="view-section logs-section"
+        aria-label="کنسول لاگ زنده کنترلر پرواز"
+        hidden
+      >
+        <div class="logs-header-bar">
+          <div class="logs-header-top">
+            <div>
+              <h2 class="params-heading">کنسول بلادرنگ پیام‌ها و لاگ کنترلر پرواز (STATUSTEXT &amp; Events)</h2>
+              <p id="logs-count-label" class="params-subheading">
+                نمایش 0 از 0 پیام دریافت‌شده
+              </p>
+            </div>
+            <span id="logs-stream-badge" class="badge" data-state="connecting">
+              در حال اتصال...
+            </span>
+          </div>
+
+          <div class="logs-toolbar">
+            <div id="logs-filter-tabs" class="params-category-tabs" role="tablist"></div>
+
+            <div class="logs-controls-group">
+              <input
+                id="logs-search-input"
+                type="search"
+                class="logs-search-input"
+                placeholder="جست‌وجوی فوری (مثلاً PreArm یا EKF)..."
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <button id="logs-autoscroll-btn" type="button" class="btn" data-active="true">
+                اسکرول خودکار: روشن
+              </button>
+              <button id="logs-export-btn" type="button" class="btn">
+                دانلود فایل لاگ (.log)
+              </button>
+              <button id="logs-clear-btn" type="button" class="btn">
+                پاک‌سازی لاگ‌ها
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="logs-terminal-card">
+          <p id="logs-empty-hint" class="logs-empty-hint">
+            هنوز پیامی مطابق فیلتر انتخابی دریافت نشده است.
+          </p>
+          <div
+            id="logs-viewport"
+            class="logs-viewport"
+            role="log"
+            aria-live="off"
+          ></div>
+        </div>
       </section>
     </main>
 

@@ -9,8 +9,21 @@ from typing import Final, Protocol
 from pymavlink import mavutil
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
-from real_time_cam.domain.ports import CachedParamSample, CommandAckSample
+from real_time_cam.domain.fc_logs import (
+    FcLogSeverity,
+    FcLogSource,
+    RawFcLogEvent,
+)
+from real_time_cam.domain.ports import (
+    CachedParamSample,
+    CommandAckSample,
+    FcLogSink,
+)
 from real_time_cam.domain.telemetry import VehicleSnapshot
+from real_time_cam.infrastructure.mavlink.statustext_assembler import (
+    AutopilotTransitionTracker,
+    StatustextChunkAssembler,
+)
 from real_time_cam.infrastructure.mavlink.telemetry_decoder import (
     MAV_AUTOPILOT_INVALID,
     MAV_TYPE_GCS,
@@ -28,6 +41,7 @@ GCS_SOURCE_COMPONENT_ID: Final[int] = 190
 MAVLINK_V2_WIRE_VERSION: Final[int] = 3
 PARAM_VALUE_MESSAGE_TYPE: Final[str] = "PARAM_VALUE"
 COMMAND_ACK_MESSAGE_TYPE: Final[str] = "COMMAND_ACK"
+STATUSTEXT_MESSAGE_TYPE: Final[str] = "STATUSTEXT"
 PARAM_READ_BY_NAME_INDEX: Final[int] = -1
 REBOOT_AUTOPILOT_PARAM1: Final[float] = 1.0
 
@@ -163,6 +177,9 @@ class PymavlinkLink:
         self._param_cond = threading.Condition()
         self._params: dict[str, CachedParamSample] = {}
         self._command_acks: dict[int, CommandAckSample] = {}
+        self._statustext = StatustextChunkAssembler()
+        self._transitions = AutopilotTransitionTracker()
+        self._log_sink: FcLogSink | None = None
         self._thread: threading.Thread | None = None
         self._connection: MavlinkConnection | None = None
         self._snapshot: VehicleSnapshot | None = None
@@ -203,6 +220,10 @@ class PymavlinkLink:
     def get_packet_loss_percent(self) -> float:
         """Return lost MAVLink packets in ``[0, 100]`` percent."""
         return self._packet_loss_percent
+
+    def set_log_sink(self, sink: FcLogSink | None) -> None:
+        """Attach or detach a real-time callback for decoded FC log events."""
+        self._log_sink = sink
 
     def get_cached_param(self, param_id: str) -> CachedParamSample | None:
         """Return the newest cached ``PARAM_VALUE`` for ``param_id``."""
@@ -321,26 +342,82 @@ class PymavlinkLink:
         self._decoder.decode(message, now_s)
         self._snapshot = self._decoder.get_snapshot()
         self._packet_loss_percent = connection.packet_loss()
+        self._dispatch_message_side_effects(connection, message, now_s)
+
+    def _dispatch_message_side_effects(
+        self, connection: MavlinkConnection, message: RawMessage, now_s: float
+    ) -> None:
         msg_type = message.get_type()
-        if msg_type == PARAM_VALUE_MESSAGE_TYPE:
+        if msg_type == STATUSTEXT_MESSAGE_TYPE:
+            self._record_statustext(message)
+        elif msg_type == PARAM_VALUE_MESSAGE_TYPE:
             self._record_param_value(message, now_s)
         elif msg_type == COMMAND_ACK_MESSAGE_TYPE:
             self._record_command_ack(message, now_s)
         elif is_autopilot_heartbeat(message):
-            self._maybe_request_streams(connection, now_s)
+            self._handle_autopilot_heartbeat(connection, now_s)
+
+    def _handle_autopilot_heartbeat(
+        self, connection: MavlinkConnection, now_s: float
+    ) -> None:
+        self._maybe_request_streams(connection, now_s)
+        snapshot = self._snapshot
+        if snapshot is None:
+            return
+        for event in self._transitions.observe(snapshot):
+            self._emit_log(event)
+
+    def _record_statustext(self, message: RawMessage) -> None:
+        if not self._is_accepted_log_source(message):
+            return
+        chunk_id = int(getattr(message, "id", 0) or 0)
+        chunk_seq = int(getattr(message, "chunk_seq", 0) or 0)
+        event = self._statustext.feed(
+            int(message.severity), message.text, chunk_id, chunk_seq
+        )
+        if event is not None:
+            self._emit_log(event)
+
+    def _is_accepted_log_source(self, message: RawMessage) -> bool:
+        source = (message.get_srcSystem(), message.get_srcComponent())
+        target = self._decoder.get_vehicle_address()
+        if target is not None:
+            return source == target
+        return (
+            source[0] != GCS_SOURCE_SYSTEM_ID
+            and source[1] == mavlink.MAV_COMP_ID_AUTOPILOT1
+        )
+
+    def _emit_log(self, event: RawFcLogEvent) -> None:
+        sink = self._log_sink
+        if sink is not None:
+            sink(event)
 
     def _record_command_ack(self, message: RawMessage, now_s: float) -> None:
         source = (message.get_srcSystem(), message.get_srcComponent())
         if source != self._decoder.get_vehicle_address():
             return
         cmd_id = int(message.command)
+        result_code = int(message.result)
         with self._param_cond:
             self._command_acks[cmd_id] = CommandAckSample(
                 command_id=cmd_id,
-                result_code=int(message.result),
+                result_code=result_code,
                 received_at_monotonic_s=now_s,
             )
             self._param_cond.notify_all()
+        severity = (
+            FcLogSeverity.NOTICE
+            if result_code == mavlink.MAV_RESULT_ACCEPTED
+            else FcLogSeverity.WARNING
+        )
+        self._emit_log(
+            RawFcLogEvent(
+                severity=severity,
+                source=FcLogSource.TELEMETRY_EVENT,
+                text=f"COMMAND_ACK command={cmd_id} result={result_code}",
+            )
+        )
 
     def _record_param_value(self, message: RawMessage, now_s: float) -> None:
         source = (message.get_srcSystem(), message.get_srcComponent())

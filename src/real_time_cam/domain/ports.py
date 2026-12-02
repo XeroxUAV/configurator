@@ -9,8 +9,11 @@ from real_time_cam.domain.entities import (
     RtspPublishEndpoint,
     StreamConfig,
 )
+from real_time_cam.domain.fc_logs import RawFcLogEvent
 from real_time_cam.domain.params import ParamAuditRecord
 from real_time_cam.domain.telemetry import VehicleSnapshot
+
+FcLogSink = Callable[[RawFcLogEvent], object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +144,10 @@ class VehicleLinkPort(Protocol):
 
     def get_packet_loss_percent(self) -> float:
         """Return lost MAVLink packets in ``[0, 100]`` percent."""
+        ...
+
+    def set_log_sink(self, sink: FcLogSink | None) -> None:
+        """Attach or detach a real-time callback for decoded FC log events."""
         ...
 
 

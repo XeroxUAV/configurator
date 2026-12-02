@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, Never
@@ -21,6 +21,7 @@ from fastapi import (
 )
 from fastapi.staticfiles import StaticFiles
 
+from real_time_cam.application.fc_log_hub import FcLogHub
 from real_time_cam.application.param_service import ParamService
 from real_time_cam.application.vehicle_monitor import VehicleMonitor
 from real_time_cam.domain.errors import (
@@ -35,6 +36,9 @@ from real_time_cam.domain.errors import (
 from real_time_cam.domain.params import ParamWriteCommand, RebootCommand
 from real_time_cam.domain.ports import VehicleLinkPort
 from real_time_cam.presentation.api.dto import (
+    FcLogHistoryDto,
+    FcLogWsHistoryFrameDto,
+    FcLogWsLiveFrameDto,
     HealthDto,
     ParamCatalogResponseDto,
     ParamWriteRequestDto,
@@ -42,6 +46,8 @@ from real_time_cam.presentation.api.dto import (
     RebootRequestDto,
     RebootResponseDto,
     TelemetryFrameDto,
+    build_fc_log_entry_dto,
+    build_fc_log_history_dto,
     build_param_catalog_dto,
     build_param_write_response_dto,
     build_reboot_response_dto,
@@ -74,6 +80,7 @@ class ApiDependencies:
     monitor: VehicleMonitor
     extra_allowed_origins: frozenset[str]
     param_service: ParamService | None = None
+    log_hub: FcLogHub = field(default_factory=FcLogHub)
 
 
 def is_origin_allowed(
@@ -112,6 +119,7 @@ def _raise_http_for_domain_error(exc: DomainError) -> Never:
 def _build_lifespan(dependencies: ApiDependencies) -> Lifespan:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+        dependencies.link.set_log_sink(dependencies.log_hub.publish)
         dependencies.link.start()
         monitor_task = asyncio.create_task(dependencies.monitor.run())
         try:
@@ -121,6 +129,7 @@ def _build_lifespan(dependencies: ApiDependencies) -> Lifespan:
             with contextlib.suppress(asyncio.CancelledError):
                 await monitor_task
             dependencies.link.stop()
+            dependencies.link.set_log_sink(None)
 
     return lifespan
 
@@ -135,6 +144,51 @@ async def _stream_frames(websocket: WebSocket, monitor: VehicleMonitor) -> None:
         return
     finally:
         monitor.unsubscribe(queue)
+
+
+async def _stream_logs(websocket: WebSocket, log_hub: FcLogHub, after_seq: int) -> None:
+    sub = log_hub.subscribe(after_seq=after_seq)
+    try:
+        history_dto = FcLogWsHistoryFrameDto(
+            entries=tuple(build_fc_log_entry_dto(item) for item in sub.backlog)
+        )
+        await websocket.send_text(history_dto.model_dump_json())
+        while True:
+            entry = await sub.queue.get()
+            live_dto = FcLogWsLiveFrameDto(entry=build_fc_log_entry_dto(entry))
+            await websocket.send_text(live_dto.model_dump_json())
+    except WebSocketDisconnect:
+        return
+    finally:
+        log_hub.unsubscribe(sub)
+
+
+def _build_log_router(dependencies: ApiDependencies) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/logs")
+    async def get_logs(after_seq: int = 0) -> FcLogHistoryDto:
+        entries, latest_seq = dependencies.log_hub.get_entries_after(after_seq)
+        return build_fc_log_history_dto(entries, latest_seq)
+
+    @router.delete("/api/logs")
+    async def clear_logs(request: Request) -> FcLogHistoryDto:
+        _enforce_http_origin(request, dependencies.extra_allowed_origins)
+        dependencies.log_hub.clear()
+        entries, latest_seq = dependencies.log_hub.get_entries_after(0)
+        return build_fc_log_history_dto(entries, latest_seq)
+
+    @router.websocket("/ws/logs")
+    async def stream_fc_logs(websocket: WebSocket, after_seq: int = 0) -> None:
+        origin = websocket.headers.get("origin")
+        host = websocket.headers.get("host")
+        if not is_origin_allowed(origin, host, dependencies.extra_allowed_origins):
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+        await websocket.accept()
+        await _stream_logs(websocket, dependencies.log_hub, max(0, after_seq))
+
+    return router
 
 
 def _build_param_router(dependencies: ApiDependencies) -> APIRouter:
@@ -212,5 +266,6 @@ def create_app(dependencies: ApiDependencies) -> FastAPI:
     app = FastAPI(title=APP_TITLE, lifespan=_build_lifespan(dependencies))
     app.include_router(_build_router(dependencies))
     app.include_router(_build_param_router(dependencies))
+    app.include_router(_build_log_router(dependencies))
     app.mount("/", StaticFiles(directory=WEB_ROOT, html=True), name="web")
     return app

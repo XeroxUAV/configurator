@@ -1,10 +1,12 @@
 // @ts-check
 /**
  * Browser entrypoint wiring the WHEP video player, 10 Hz telemetry HUD,
- * and the guarded Flight-Controller Parameter Configurator.
+ * guarded FC Parameter Configurator, and Real-Time FC Log Console.
  */
 
 import { buildDefaultWhepUrl, PlayerState } from "./constants.js";
+import { FcLogsClient } from "./fc-logs-client.js";
+import { FcLogsView } from "./fc-logs-view.js";
 import { ParamsConfiguratorView } from "./params-view.js";
 import { VideoRotationController } from "./rotation.js";
 import { buildTelemetryWsUrl, TelemetryClient } from "./telemetry-client.js";
@@ -31,27 +33,35 @@ function requireElement(id) {
  * Wire topbar view-switching tabs without tearing down live streams.
  *
  * @param {ParamsConfiguratorView} paramsView
+ * @param {FcLogsView} logsView
  */
-function bootstrapViewTabs(paramsView) {
+function bootstrapViewTabs(paramsView, logsView) {
   const tabLiveBtn = requireElement("tab-live-btn");
   const tabParamsBtn = requireElement("tab-params-btn");
+  const tabLogsBtn = requireElement("tab-logs-btn");
   const liveSection = requireElement("live-view-section");
   const paramsSection = requireElement("params-view-section");
+  const logsSection = requireElement("logs-view-section");
 
-  tabLiveBtn.addEventListener("click", () => {
-    liveSection.hidden = false;
-    paramsSection.hidden = true;
-    tabLiveBtn.dataset.active = "true";
-    tabParamsBtn.dataset.active = "false";
-  });
+  /**
+   * @param {"live" | "params" | "logs"} target
+   */
+  const activate = (target) => {
+    liveSection.hidden = target !== "live";
+    paramsSection.hidden = target !== "params";
+    logsSection.hidden = target !== "logs";
+    tabLiveBtn.dataset.active = String(target === "live");
+    tabParamsBtn.dataset.active = String(target === "params");
+    tabLogsBtn.dataset.active = String(target === "logs");
+    logsView.setTabVisible(target === "logs");
+    if (target === "params") {
+      void paramsView.loadCatalog();
+    }
+  };
 
-  tabParamsBtn.addEventListener("click", () => {
-    liveSection.hidden = true;
-    paramsSection.hidden = false;
-    tabLiveBtn.dataset.active = "false";
-    tabParamsBtn.dataset.active = "true";
-    void paramsView.loadCatalog();
-  });
+  tabLiveBtn.addEventListener("click", () => activate("live"));
+  tabParamsBtn.addEventListener("click", () => activate("params"));
+  tabLogsBtn.addEventListener("click", () => activate("logs"));
 }
 
 function bootstrapPlayerApp() {
@@ -147,6 +157,36 @@ function bootstrapParamsConfigurator() {
 }
 
 /**
+ * @returns {FcLogsView}
+ */
+function bootstrapFcLogsConsole() {
+  const logsView = new FcLogsView({
+    streamBadgeEl: requireElement("logs-stream-badge"),
+    countLabelEl: requireElement("logs-count-label"),
+    filterTabsEl: requireElement("logs-filter-tabs"),
+    searchInputEl: requireElement("logs-search-input"),
+    autoScrollBtnEl: requireElement("logs-autoscroll-btn"),
+    exportBtnEl: requireElement("logs-export-btn"),
+    clearBtnEl: requireElement("logs-clear-btn"),
+    viewportEl: requireElement("logs-viewport"),
+    emptyHintEl: requireElement("logs-empty-hint"),
+    tabUnreadBadgeEl: requireElement("tab-logs-badge"),
+    telemetryTickerEl: requireElement("tm-last-log"),
+  });
+  const logsClient = new FcLogsClient({
+    pageLocation: window.location,
+    onEntries: (entries) => logsView.ingestEntries(entries),
+    onConnectionChange: (connected) => logsView.renderConnectionState(connected),
+  });
+  logsClient.start();
+
+  window.addEventListener("beforeunload", () => {
+    logsClient.stop();
+  });
+  return logsView;
+}
+
+/**
  * @param {ParamsConfiguratorView} paramsView
  */
 function bootstrapTelemetryPanel(paramsView) {
@@ -185,5 +225,6 @@ function bootstrapTelemetryPanel(paramsView) {
 
 bootstrapPlayerApp();
 const paramsConfigurator = bootstrapParamsConfigurator();
-bootstrapViewTabs(paramsConfigurator);
+const fcLogsConsole = bootstrapFcLogsConsole();
+bootstrapViewTabs(paramsConfigurator, fcLogsConsole);
 bootstrapTelemetryPanel(paramsConfigurator);

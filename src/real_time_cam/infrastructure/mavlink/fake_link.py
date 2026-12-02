@@ -4,12 +4,21 @@ import math
 from collections.abc import Callable
 from typing import Final
 
+from real_time_cam.domain.fc_logs import (
+    FcLogSeverity,
+    FcLogSource,
+    RawFcLogEvent,
+)
 from real_time_cam.domain.params import (
     MAV_CMD_REBOOT_AUTOPILOT_ID,
     MAV_RESULT_ACCEPTED_CODE,
     ParamSpec,
 )
-from real_time_cam.domain.ports import CachedParamSample, CommandAckSample
+from real_time_cam.domain.ports import (
+    CachedParamSample,
+    CommandAckSample,
+    FcLogSink,
+)
 from real_time_cam.domain.telemetry import VehicleSnapshot
 
 DEMO_ROLL_AMPLITUDE_RAD: Final[float] = 0.35
@@ -23,6 +32,14 @@ DEMO_LONGITUDE_DEG: Final[float] = 51.3947
 DEMO_ALTITUDE_M: Final[float] = 12.0
 DEMO_ALTITUDE_SWING_M: Final[float] = 2.0
 DEMO_GROUND_SPEED_MPS: Final[float] = 3.5
+
+DEMO_BOOT_LOGS: Final[tuple[tuple[FcLogSeverity, str], ...]] = (
+    (FcLogSeverity.INFO, "ArduCopter V4.5.7 (demo-sim)"),
+    (FcLogSeverity.INFO, "ChibiOS: 6a85082c — RCOut: PWM:1-4"),
+    (FcLogSeverity.INFO, "IMU0: fast sampling enabled 8.0kHz/1.0kHz"),
+    (FcLogSeverity.NOTICE, "EKF3 IMU0 initialised — using GPS"),
+    (FcLogSeverity.WARNING, "PreArm: Fence alt-max check active (DEMO)"),
+)
 
 
 def build_demo_snapshot(now_s: float) -> VehicleSnapshot:
@@ -63,6 +80,7 @@ class FakeVehicleLink:
         self._packet_loss_percent: float = 0.0
         self._params: dict[str, CachedParamSample] = {}
         self._command_acks: dict[int, CommandAckSample] = {}
+        self._log_sink: FcLogSink | None = None
         self.read_requests: list[str] = []
         self.set_requests: list[tuple[str, float]] = []
         self.reboot_count: int = 0
@@ -97,6 +115,15 @@ class FakeVehicleLink:
     def get_packet_loss_percent(self) -> float:
         """Return the loss set by ``set_packet_loss_percent``."""
         return self._packet_loss_percent
+
+    def set_log_sink(self, sink: FcLogSink | None) -> None:
+        """Attach or detach a callback receiving simulated FC logs."""
+        self._log_sink = sink
+
+    def emit_log(self, event: RawFcLogEvent) -> None:
+        """Push a synthetic ``RawFcLogEvent`` to the attached sink if any."""
+        if self._log_sink is not None:
+            self._log_sink(event)
 
     def get_cached_param(self, param_id: str) -> CachedParamSample | None:
         """Return cached parameter sample if seeded or written."""
@@ -166,12 +193,23 @@ class DemoVehicleLink:
             for spec in catalog
         }
         self._last_reboot_ack: CommandAckSample | None = None
+        self._log_sink: FcLogSink | None = None
 
     def start(self) -> None:
-        """Do nothing: the demo link needs no resources."""
+        """Emit synthetic ArduCopter boot banner into the log sink."""
+        for severity, line in DEMO_BOOT_LOGS:
+            self._emit(severity, FcLogSource.AUTOPILOT, line)
 
     def stop(self) -> None:
         """Do nothing: the demo link holds no resources."""
+
+    def set_log_sink(self, sink: FcLogSink | None) -> None:
+        """Attach or detach a callback receiving demo FC logs."""
+        self._log_sink = sink
+
+    def _emit(self, severity: FcLogSeverity, source: FcLogSource, text: str) -> None:
+        if self._log_sink is not None:
+            self._log_sink(RawFcLogEvent(severity=severity, source=source, text=text))
 
     def get_latest_snapshot(self) -> VehicleSnapshot:
         """Return a synthetic snapshot for the current clock time."""
@@ -194,6 +232,11 @@ class DemoVehicleLink:
     def send_param_set(self, param_id: str, value: float) -> None:
         """Store updated parameter value immediately with current timestamp."""
         self._params[param_id] = CachedParamSample(float(value), self._clock())
+        self._emit(
+            FcLogSeverity.INFO,
+            FcLogSource.AUTOPILOT,
+            f"Param updated: {param_id} = {value:g}",
+        )
 
     def wait_for_param_value(
         self,
@@ -214,6 +257,11 @@ class DemoVehicleLink:
             command_id=MAV_CMD_REBOOT_AUTOPILOT_ID,
             result_code=MAV_RESULT_ACCEPTED_CODE,
             received_at_monotonic_s=self._clock(),
+        )
+        self._emit(
+            FcLogSeverity.NOTICE,
+            FcLogSource.AUTOPILOT,
+            "Rebooting autopilot (simulated DEMO)...",
         )
 
     def wait_for_command_ack(

@@ -4,6 +4,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from real_time_cam.domain.fc_logs import FcLogEntry, FcLogSource
 from real_time_cam.domain.params import (
     ParamCategory,
     ParamState,
@@ -130,6 +131,46 @@ class RebootResponseDto(BaseModel):
     message_fa: str
 
 
+class FcLogEntryDto(BaseModel):
+    """One sequenced, timestamped flight-controller log entry."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seq: int
+    timestamp_iso: str
+    severity_code: int
+    severity_label: str
+    source: FcLogSource
+    text: str
+
+
+class FcLogHistoryDto(BaseModel):
+    """Response body of ``GET /api/logs`` and ``DELETE /api/logs``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    entries: tuple[FcLogEntryDto, ...]
+    latest_seq: int
+
+
+class FcLogWsHistoryFrameDto(BaseModel):
+    """Initial WebSocket burst frame carrying buffered log entries."""
+
+    model_config = ConfigDict(frozen=True)
+
+    frame_type: str = "history"
+    entries: tuple[FcLogEntryDto, ...]
+
+
+class FcLogWsLiveFrameDto(BaseModel):
+    """Real-time WebSocket push frame carrying one new FC log entry."""
+
+    model_config = ConfigDict(frozen=True)
+
+    frame_type: str = "entry"
+    entry: FcLogEntryDto
+
+
 def build_vehicle_dto(snapshot: VehicleSnapshot) -> VehicleDto:
     """Copy the browser-relevant fields of a snapshot into a DTO."""
     return VehicleDto(
@@ -211,4 +252,26 @@ def build_reboot_response_dto(receipt: RebootReceipt) -> RebootResponseDto:
     return RebootResponseDto(
         ack_result_code=receipt.ack_result_code,
         message_fa=receipt.message_fa,
+    )
+
+
+def build_fc_log_entry_dto(entry: FcLogEntry) -> FcLogEntryDto:
+    """Convert one domain ``FcLogEntry`` into a browser JSON DTO."""
+    return FcLogEntryDto(
+        seq=entry.seq,
+        timestamp_iso=entry.timestamp_iso,
+        severity_code=int(entry.severity),
+        severity_label=entry.severity.label,
+        source=entry.source,
+        text=entry.text,
+    )
+
+
+def build_fc_log_history_dto(
+    entries: tuple[FcLogEntry, ...], latest_seq: int
+) -> FcLogHistoryDto:
+    """Convert buffered ``FcLogEntry`` items into ``FcLogHistoryDto``."""
+    return FcLogHistoryDto(
+        entries=tuple(build_fc_log_entry_dto(item) for item in entries),
+        latest_seq=latest_seq,
     )
