@@ -130,6 +130,16 @@
                 <dd><span id="tm-packet-loss" class="telemetry-value">—</span><span class="telemetry-unit">%</span></dd>
               </div>
             </dl>
+            <div class="telemetry-actions">
+              <button
+                id="tm-reboot-btn"
+                type="button"
+                class="btn btn-danger-outline"
+                disabled
+              >
+                ریبوت FC (قطع بوق)
+              </button>
+            </div>
             <p id="telemetry-note" class="telemetry-note" role="status" aria-live="polite">
               در حال اتصال به بک‌اند تله‌متری...
             </p>
@@ -165,9 +175,14 @@
               <input id="props-off-checkbox" type="checkbox" />
               <span>تأیید می‌کنم ملخ‌ها فیزیکی از روی موتورها باز شده‌اند (قانون طلایی ایمنی)</span>
             </label>
-            <button id="refresh-params-btn" type="button" class="btn">
-              خواندن مجدد مقادیر از FC
-            </button>
+            <div class="params-action-group">
+              <button id="refresh-params-btn" type="button" class="btn">
+                خواندن مجدد مقادیر از FC
+              </button>
+              <button id="reboot-fc-btn" type="button" class="btn btn-danger-outline" disabled>
+                ریبوت کنترلر پرواز (قطع بوق)
+              </button>
+            </div>
           </div>
 
           <p id="params-status-note" class="params-status-note" role="status" aria-live="polite">

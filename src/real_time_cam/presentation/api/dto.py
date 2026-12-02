@@ -8,6 +8,7 @@ from real_time_cam.domain.params import (
     ParamCategory,
     ParamState,
     ParamWriteReceipt,
+    RebootReceipt,
     WriteAccessMode,
 )
 from real_time_cam.domain.telemetry import LinkState, TelemetryFrame, VehicleSnapshot
@@ -112,6 +113,23 @@ class ParamWriteResponseDto(BaseModel):
     attempts_used: int
 
 
+class RebootRequestDto(BaseModel):
+    """Request body of ``POST /api/fc/reboot``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    has_confirmed_props_off: bool
+
+
+class RebootResponseDto(BaseModel):
+    """Confirmed receipt returned after ``POST /api/fc/reboot``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ack_result_code: int
+    message_fa: str
+
+
 def build_vehicle_dto(snapshot: VehicleSnapshot) -> VehicleDto:
     """Copy the browser-relevant fields of a snapshot into a DTO."""
     return VehicleDto(
@@ -185,4 +203,12 @@ def build_param_write_response_dto(
         previous_value=receipt.previous_value,
         confirmed_value=receipt.confirmed_value,
         attempts_used=receipt.attempts_used,
+    )
+
+
+def build_reboot_response_dto(receipt: RebootReceipt) -> RebootResponseDto:
+    """Convert a confirmed domain reboot receipt into JSON response DTO."""
+    return RebootResponseDto(
+        ack_result_code=receipt.ack_result_code,
+        message_fa=receipt.message_fa,
     )

@@ -12,17 +12,24 @@ from real_time_cam.domain.errors import (
     ParamWriteConflictError,
     ParamWriteTimeoutError,
     UnknownParamError,
+    VehicleCommandRejectedError,
 )
 from real_time_cam.domain.params import (
+    COMMAND_ACK_TIMEOUT_S,
+    MAV_CMD_REBOOT_AUTOPILOT_ID,
+    MAV_RESULT_ACCEPTED_CODE,
     MAX_PARAM_WRITE_ATTEMPTS,
     PARAM_ACK_TIMEOUT_S,
     PARAM_REFRESH_WAIT_S,
+    REBOOT_AUDIT_ACTION_ID,
     ParamAuditRecord,
     ParamSpec,
     ParamState,
     ParamWriteCommand,
     ParamWriteOutcome,
     ParamWriteReceipt,
+    RebootCommand,
+    RebootReceipt,
     WriteAccessMode,
     validate_requested_value,
     values_match,
@@ -133,6 +140,29 @@ class ParamService:
         finally:
             self._write_lock.release()
 
+    def reboot_autopilot(self, command: RebootCommand) -> RebootReceipt:
+        """Send a single guarded reboot command to a disarmed autopilot."""
+        self._enforce_safety_gates(REBOOT_AUDIT_ACTION_ID, 1.0, command)
+        if not self._write_lock.acquire(blocking=False):
+            self._audit.append_record(
+                ParamAuditRecord(
+                    timestamp_iso=self._config.utc_iso_clock(),
+                    param_id=REBOOT_AUDIT_ACTION_ID,
+                    previous_value=None,
+                    requested_value=1.0,
+                    confirmed_value=None,
+                    attempts_used=0,
+                    outcome=ParamWriteOutcome.CONFLICT,
+                    detail="Another FC action is already in progress.",
+                )
+            )
+            msg = "عملیات دیگری روی کنترلر پرواز در جریان است؛ چند لحظه صبر کنید."
+            raise ParamWriteConflictError(msg)
+        try:
+            return self._execute_locked_reboot()
+        finally:
+            self._write_lock.release()
+
     def _lookup_spec(self, param_id: str) -> ParamSpec:
         spec = self._specs_by_id.get(param_id)
         if spec is None:
@@ -144,7 +174,7 @@ class ParamService:
         self,
         param_id: str,
         validated: float,
-        command: ParamWriteCommand,
+        command: ParamWriteCommand | RebootCommand,
     ) -> None:
         reason = self._check_block_reason(command)
         if reason is None:
@@ -163,7 +193,9 @@ class ParamService:
         )
         raise ParamWriteBlockedError(reason)
 
-    def _check_block_reason(self, command: ParamWriteCommand) -> str | None:
+    def _check_block_reason(
+        self, command: ParamWriteCommand | RebootCommand
+    ) -> str | None:
         if self._config.access_mode != WriteAccessMode.GUARDED_WRITE:
             return (
                 "سرور در حالت فقط‌خواندنی است؛ برای مجوز ویرایش با فلگ "
@@ -252,3 +284,48 @@ class ParamService:
             if sample is not None and values_match(sample.value, requested_value):
                 return sample.value, attempt
         return None, MAX_PARAM_WRITE_ATTEMPTS
+
+    def _execute_locked_reboot(self) -> RebootReceipt:
+        sent_at_s = self._config.clock()
+        self._transport.send_reboot_autopilot()
+        ack = self._transport.wait_for_command_ack(
+            MAV_CMD_REBOOT_AUTOPILOT_ID, sent_at_s, COMMAND_ACK_TIMEOUT_S
+        )
+        if ack is None:
+            self._audit_reboot(None, ParamWriteOutcome.TIMEOUT, "No COMMAND_ACK.")
+            msg = (
+                "فرمان ریبوت ارسال شد اما تأییدیه COMMAND_ACK نرسید "
+                "(اگر برد در حال ریست است چند ثانیه صبر کنید)."
+            )
+            raise ParamWriteTimeoutError(msg)
+        if ack.result_code != MAV_RESULT_ACCEPTED_CODE:
+            detail = f"COMMAND_ACK rejected with code={ack.result_code}."
+            self._audit_reboot(
+                float(ack.result_code), ParamWriteOutcome.REJECTED, detail
+            )
+            msg = f"کنترلر پرواز فرمان ریبوت را نپذیرفت (کد نتیجه: {ack.result_code})."
+            raise VehicleCommandRejectedError(msg)
+        self._audit_reboot(0.0, ParamWriteOutcome.CONFIRMED, "Reboot accepted.")
+        return RebootReceipt(
+            ack_result_code=ack.result_code,
+            message_fa=(
+                "فرمان ریبوت پذیرفته شد؛ کنترلر پرواز در حال راه‌اندازی مجدد است "
+                "(بوق قطع می‌شود و تله‌متری چند ثانیه دیگر خودکار برمی‌گردد)."
+            ),
+        )
+
+    def _audit_reboot(
+        self, confirmed: float | None, outcome: ParamWriteOutcome, detail: str
+    ) -> None:
+        self._audit.append_record(
+            ParamAuditRecord(
+                timestamp_iso=self._config.utc_iso_clock(),
+                param_id=REBOOT_AUDIT_ACTION_ID,
+                previous_value=None,
+                requested_value=1.0,
+                confirmed_value=confirmed,
+                attempts_used=1,
+                outcome=outcome,
+                detail=detail,
+            )
+        )

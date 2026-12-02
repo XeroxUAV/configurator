@@ -181,6 +181,50 @@ def test_pymavlink_link_reads_sets_and_caches_param_value() -> None:
     assert param_sets[0].param_type == mavlink.MAV_PARAM_TYPE_REAL32
 
 
+def test_pymavlink_link_sends_reboot_command_and_receives_command_ack() -> None:
+    heartbeat = _stamp_fc(
+        mavlink.MAVLink_heartbeat_message(
+            mavlink.MAV_TYPE_QUADROTOR,
+            mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
+            mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+            5,
+            mavlink.MAV_STATE_STANDBY,
+            3,
+        )
+    )
+    ack_msg = _stamp_fc(
+        mavlink.MAVLink_command_ack_message(
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            mavlink.MAV_RESULT_ACCEPTED,
+        )
+    )
+    conn = _StubMavConnection([heartbeat, ack_msg])
+    link = PymavlinkLink(
+        open_connection=lambda: conn,
+        decoder=create_pymavlink_decoder(),
+        clock=lambda: 50.0,
+    )
+    link.start()
+    try:
+        ack = link.wait_for_command_ack(
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 49.0, 1.0
+        )
+        assert ack is not None
+        assert ack.result_code == mavlink.MAV_RESULT_ACCEPTED
+        link.send_reboot_autopilot()
+    finally:
+        link.stop()
+
+    reboot_cmds = [
+        m
+        for m in conn.mav.sent_messages
+        if isinstance(m, mavlink.MAVLink_command_long_message)
+        and m.command == mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN
+    ]
+    assert len(reboot_cmds) == 1
+    assert reboot_cmds[0].param1 == pytest.approx(1.0)
+
+
 def test_wait_for_param_value_returns_none_on_timeout_without_connection() -> None:
     done = threading.Event()
 

@@ -9,7 +9,7 @@ from typing import Final, Protocol
 from pymavlink import mavutil
 from pymavlink.dialects.v20 import ardupilotmega as mavlink
 
-from real_time_cam.domain.ports import CachedParamSample
+from real_time_cam.domain.ports import CachedParamSample, CommandAckSample
 from real_time_cam.domain.telemetry import VehicleSnapshot
 from real_time_cam.infrastructure.mavlink.telemetry_decoder import (
     MAV_AUTOPILOT_INVALID,
@@ -27,7 +27,9 @@ GCS_SOURCE_SYSTEM_ID: Final[int] = 255
 GCS_SOURCE_COMPONENT_ID: Final[int] = 190
 MAVLINK_V2_WIRE_VERSION: Final[int] = 3
 PARAM_VALUE_MESSAGE_TYPE: Final[str] = "PARAM_VALUE"
+COMMAND_ACK_MESSAGE_TYPE: Final[str] = "COMMAND_ACK"
 PARAM_READ_BY_NAME_INDEX: Final[int] = -1
+REBOOT_AUTOPILOT_PARAM1: Final[float] = 1.0
 
 SYS_STATUS_INTERVAL_US: Final[int] = 500_000
 ATTITUDE_INTERVAL_US: Final[int] = 100_000
@@ -160,6 +162,7 @@ class PymavlinkLink:
         self._send_lock = threading.Lock()
         self._param_cond = threading.Condition()
         self._params: dict[str, CachedParamSample] = {}
+        self._command_acks: dict[int, CommandAckSample] = {}
         self._thread: threading.Thread | None = None
         self._connection: MavlinkConnection | None = None
         self._snapshot: VehicleSnapshot | None = None
@@ -259,6 +262,50 @@ class PymavlinkLink:
                 self._param_cond.wait(timeout=remaining_s)
         return None
 
+    def send_reboot_autopilot(self) -> None:
+        """Send a single-shot ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1)."""
+        target = self._decoder.get_vehicle_address()
+        connection = self._connection
+        if target is None or connection is None:
+            return
+        with self._param_cond:
+            self._command_acks.pop(mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, None)
+        msg = mavlink.MAVLink_command_long_message(
+            target[0],
+            target[1],
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            0,
+            REBOOT_AUTOPILOT_PARAM1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        )
+        with self._send_lock:
+            connection.mav.send(msg)
+        self._last_stream_request_s = None
+
+    def wait_for_command_ack(
+        self,
+        command_id: int,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CommandAckSample | None:
+        """Wait on condition until a fresh ``COMMAND_ACK`` arrives or timeout."""
+        deadline_wall_s = time.monotonic() + timeout_s
+        with self._param_cond:
+            while not self._stop_event.is_set():
+                ack = self._command_acks.get(command_id)
+                if ack is not None and ack.received_at_monotonic_s >= min_received_at_s:
+                    return ack
+                remaining_s = deadline_wall_s - time.monotonic()
+                if remaining_s <= 0.0:
+                    return None
+                self._param_cond.wait(timeout=remaining_s)
+        return None
+
     def _read_until_stopped(self, connection: MavlinkConnection) -> None:
         try:
             while not self._stop_event.is_set():
@@ -274,10 +321,26 @@ class PymavlinkLink:
         self._decoder.decode(message, now_s)
         self._snapshot = self._decoder.get_snapshot()
         self._packet_loss_percent = connection.packet_loss()
-        if message.get_type() == PARAM_VALUE_MESSAGE_TYPE:
+        msg_type = message.get_type()
+        if msg_type == PARAM_VALUE_MESSAGE_TYPE:
             self._record_param_value(message, now_s)
+        elif msg_type == COMMAND_ACK_MESSAGE_TYPE:
+            self._record_command_ack(message, now_s)
         elif is_autopilot_heartbeat(message):
             self._maybe_request_streams(connection, now_s)
+
+    def _record_command_ack(self, message: RawMessage, now_s: float) -> None:
+        source = (message.get_srcSystem(), message.get_srcComponent())
+        if source != self._decoder.get_vehicle_address():
+            return
+        cmd_id = int(message.command)
+        with self._param_cond:
+            self._command_acks[cmd_id] = CommandAckSample(
+                command_id=cmd_id,
+                result_code=int(message.result),
+                received_at_monotonic_s=now_s,
+            )
+            self._param_cond.notify_all()
 
     def _record_param_value(self, message: RawMessage, now_s: float) -> None:
         source = (message.get_srcSystem(), message.get_srcComponent())

@@ -136,6 +136,9 @@ function bootstrapParamsConfigurator() {
     statusNoteEl: requireElement("params-status-note"),
     propsOffCheckboxEl: requireElement("props-off-checkbox"),
     refreshBtnEl: requireElement("refresh-params-btn"),
+    rebootBtnEl: requireElement("reboot-fc-btn"),
+    telemetryRebootBtnEl: requireElement("tm-reboot-btn"),
+    telemetryNoteEl: requireElement("telemetry-note"),
     categoryTabsEl: requireElement("params-category-tabs"),
     gridEl: requireElement("params-grid"),
   });

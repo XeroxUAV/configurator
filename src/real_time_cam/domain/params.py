@@ -8,10 +8,14 @@ from typing import Final
 from real_time_cam.domain.errors import InvalidParamValueError
 
 PARAM_ACK_TIMEOUT_S: Final[float] = 1.0
+COMMAND_ACK_TIMEOUT_S: Final[float] = 1.5
 PARAM_REFRESH_WAIT_S: Final[float] = 0.8
 MAX_PARAM_WRITE_ATTEMPTS: Final[int] = 3
 PARAM_FLOAT_TOLERANCE: Final[float] = 1e-3
 PARAM_ID_MAX_LENGTH: Final[int] = 16
+MAV_CMD_REBOOT_AUTOPILOT_ID: Final[int] = 246
+MAV_RESULT_ACCEPTED_CODE: Final[int] = 0
+REBOOT_AUDIT_ACTION_ID: Final[str] = "CMD:REBOOT_FC"
 
 
 class ParamCategory(StrEnum):
@@ -31,12 +35,13 @@ class WriteAccessMode(StrEnum):
 
 
 class ParamWriteOutcome(StrEnum):
-    """Terminal outcomes recorded in the parameter audit log."""
+    """Terminal outcomes recorded in the parameter and command audit log."""
 
     CONFIRMED = "confirmed"
     BLOCKED = "blocked"
     TIMEOUT = "timeout"
     CONFLICT = "conflict"
+    REJECTED = "rejected"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +104,21 @@ class ParamWriteReceipt:
     previous_value: float | None
     confirmed_value: float
     attempts_used: int
+
+
+@dataclass(frozen=True, slots=True)
+class RebootCommand:
+    """Single-shot operator request to reboot a disarmed flight controller."""
+
+    has_confirmed_props_off: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RebootReceipt:
+    """Confirmed ``COMMAND_ACK`` result for an autopilot reboot command."""
+
+    ack_result_code: int
+    message_fa: str
 
 
 @dataclass(frozen=True, slots=True)

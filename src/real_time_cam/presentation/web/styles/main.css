@@ -621,6 +621,47 @@ body {
   color: #fca5a5;
 }
 
+.params-action-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.telemetry-actions {
+  display: flex;
+  padding-top: 0.35rem;
+}
+
+.telemetry-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.btn-danger-outline {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.22);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  border-color: #ef4444;
+  background: rgba(185, 28, 28, 0.38);
+  color: #fff;
+}
+
+.btn-danger-outline[data-confirming="true"] {
+  border-color: #f59e0b;
+  background: rgba(217, 119, 6, 0.38);
+  color: #fef3c7;
+  font-weight: 700;
+}
+
+.btn-danger-outline:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 @media (max-width: 960px) {
   .params-grid {
     grid-template-columns: minmax(0, 1fr);

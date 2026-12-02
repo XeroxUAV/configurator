@@ -138,3 +138,14 @@ def test_cli_demo_enables_guarded_writes_automatically() -> None:
         resp = client.get("/api/params")
         assert resp.status_code == status.HTTP_200_OK
         assert resp.json()["access_mode"] == "guarded_write"
+
+        reboot_ok = client.post(
+            "/api/fc/reboot", json={"has_confirmed_props_off": True}
+        )
+        assert reboot_ok.status_code == status.HTTP_200_OK
+        assert reboot_ok.json()["ack_result_code"] == 0
+
+        reboot_blocked = client.post(
+            "/api/fc/reboot", json={"has_confirmed_props_off": False}
+        )
+        assert reboot_blocked.status_code == status.HTTP_403_FORBIDDEN

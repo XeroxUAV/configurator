@@ -10,6 +10,7 @@ from real_time_cam.domain.errors import (
     ParamWriteConflictError,
     ParamWriteTimeoutError,
     UnknownParamError,
+    VehicleCommandRejectedError,
 )
 from real_time_cam.domain.params import (
     MAX_PARAM_WRITE_ATTEMPTS,
@@ -17,6 +18,7 @@ from real_time_cam.domain.params import (
     ParamSpec,
     ParamWriteCommand,
     ParamWriteOutcome,
+    RebootCommand,
     WriteAccessMode,
 )
 from real_time_cam.domain.ports import CachedParamSample
@@ -248,3 +250,36 @@ def test_write_raises_timeout_after_max_attempts_without_ack() -> None:
         )
     assert len(link.set_requests) == MAX_PARAM_WRITE_ATTEMPTS
     assert audit.records[-1].outcome == ParamWriteOutcome.TIMEOUT
+
+
+def test_reboot_autopilot_succeeds_single_shot_when_disarmed() -> None:
+    service, link, audit = _build_harness()
+    receipt = service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
+    assert receipt.ack_result_code == 0
+    assert link.reboot_count == 1
+    assert audit.records[-1].outcome == ParamWriteOutcome.CONFIRMED
+
+
+def test_reboot_autopilot_blocked_when_armed_or_props_not_confirmed() -> None:
+    service, link, _audit = _build_harness()
+    with pytest.raises(ParamWriteBlockedError):
+        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=False))
+
+    link.set_snapshot(_build_snapshot(is_armed=True, t_s=10.0))
+    with pytest.raises(ParamWriteBlockedError, match="ARMED"):
+        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
+    assert link.reboot_count == 0
+
+
+def test_reboot_autopilot_never_retries_on_timeout_or_rejection() -> None:
+    service, link, audit = _build_harness()
+    link.next_reboot_ack_result = 4  # MAV_RESULT_FAILED
+    with pytest.raises(VehicleCommandRejectedError):
+        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
+    assert link.reboot_count == 1
+    assert audit.records[-1].outcome == ParamWriteOutcome.REJECTED
+
+    link.next_reboot_ack_result = None
+    with pytest.raises(ParamWriteTimeoutError):
+        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
+    assert link.reboot_count == SECOND_ATTEMPT  # 1 + 1 single-shot, zero auto-retry

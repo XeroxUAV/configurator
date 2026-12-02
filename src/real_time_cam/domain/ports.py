@@ -29,6 +29,15 @@ class CachedParamSample:
     received_at_monotonic_s: float
 
 
+@dataclass(frozen=True, slots=True)
+class CommandAckSample:
+    """Latest ``COMMAND_ACK`` received from the autopilot with receive time."""
+
+    command_id: int
+    result_code: int
+    received_at_monotonic_s: float
+
+
 class EncoderStrategy(Protocol):
     """Strategy interface for converting raw camera frames into H.264 NAL units."""
 
@@ -157,6 +166,19 @@ class ParamTransportPort(Protocol):
         timeout_s: float,
     ) -> CachedParamSample | None:
         """Block up to ``timeout_s`` until a fresh ``PARAM_VALUE`` arrives."""
+        ...
+
+    def send_reboot_autopilot(self) -> None:
+        """Send a single ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1) frame."""
+        ...
+
+    def wait_for_command_ack(
+        self,
+        command_id: int,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CommandAckSample | None:
+        """Block up to ``timeout_s`` until a fresh ``COMMAND_ACK`` arrives."""
         ...
 
 

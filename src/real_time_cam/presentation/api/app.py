@@ -30,17 +30,21 @@ from real_time_cam.domain.errors import (
     ParamWriteConflictError,
     ParamWriteTimeoutError,
     UnknownParamError,
+    VehicleCommandRejectedError,
 )
-from real_time_cam.domain.params import ParamWriteCommand
+from real_time_cam.domain.params import ParamWriteCommand, RebootCommand
 from real_time_cam.domain.ports import VehicleLinkPort
 from real_time_cam.presentation.api.dto import (
     HealthDto,
     ParamCatalogResponseDto,
     ParamWriteRequestDto,
     ParamWriteResponseDto,
+    RebootRequestDto,
+    RebootResponseDto,
     TelemetryFrameDto,
     build_param_catalog_dto,
     build_param_write_response_dto,
+    build_reboot_response_dto,
     build_telemetry_frame_dto,
 )
 
@@ -55,6 +59,7 @@ DOMAIN_ERROR_STATUS_CODES: Final[Mapping[type[DomainError], int]] = MappingProxy
         ParamWriteBlockedError: status.HTTP_403_FORBIDDEN,
         ParamWriteConflictError: status.HTTP_409_CONFLICT,
         ParamWriteTimeoutError: status.HTTP_504_GATEWAY_TIMEOUT,
+        VehicleCommandRejectedError: status.HTTP_409_CONFLICT,
     }
 )
 
@@ -166,6 +171,17 @@ def _build_param_router(dependencies: ApiDependencies) -> APIRouter:
         except DomainError as exc:
             _raise_http_for_domain_error(exc)
         return build_param_write_response_dto(receipt)
+
+    @router.post("/api/fc/reboot")
+    async def reboot_fc(body: RebootRequestDto, request: Request) -> RebootResponseDto:
+        _enforce_http_origin(request, dependencies.extra_allowed_origins)
+        service = _require_param_service(dependencies.param_service)
+        cmd = RebootCommand(has_confirmed_props_off=body.has_confirmed_props_off)
+        try:
+            receipt = await asyncio.to_thread(service.reboot_autopilot, cmd)
+        except DomainError as exc:
+            _raise_http_for_domain_error(exc)
+        return build_reboot_response_dto(receipt)
 
     return router
 

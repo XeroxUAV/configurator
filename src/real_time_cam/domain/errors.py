@@ -34,4 +34,8 @@ class ParamWriteConflictError(DomainError):
 
 
 class ParamWriteTimeoutError(DomainError):
-    """Raised when the autopilot does not confirm PARAM_SET via PARAM_VALUE."""
+    """Raised when the autopilot does not confirm PARAM_SET or COMMAND_LONG."""
+
+
+class VehicleCommandRejectedError(DomainError):
+    """Raised when the autopilot returns a non-accepted COMMAND_ACK result."""

@@ -23,6 +23,11 @@ const CATEGORY_ORDER = Object.freeze([
 
 const ACCESS_MODE_GUARDED_WRITE = "guarded_write";
 const LINK_STATE_ONLINE = "online";
+const REBOOT_CONFIRM_WINDOW_MS = 4000;
+const PARAMS_REBOOT_DEFAULT_LABEL = "ریبوت کنترلر پرواز (قطع بوق)";
+const PARAMS_REBOOT_CONFIRM_LABEL = "تأیید نهایی ریبوت FC؟ (کلیک مجدد)";
+const TM_REBOOT_DEFAULT_LABEL = "ریبوت FC (قطع بوق)";
+const TM_REBOOT_CONFIRM_LABEL = "ملخ باز است؟ کلیک مجدد = ریبوت";
 
 /**
  * Format a numeric parameter value cleanly without float32 noise.
@@ -68,6 +73,9 @@ export function formatParamNumber(value, step) {
  * @property {HTMLElement} statusNoteEl
  * @property {HTMLInputElement} propsOffCheckboxEl
  * @property {HTMLButtonElement} refreshBtnEl
+ * @property {HTMLButtonElement} rebootBtnEl
+ * @property {HTMLButtonElement} telemetryRebootBtnEl
+ * @property {HTMLElement} telemetryNoteEl
  * @property {HTMLElement} categoryTabsEl
  * @property {HTMLElement} gridEl
  */
@@ -91,12 +99,23 @@ export class ParamsConfiguratorView {
     this._isArmed = null;
     /** @private */
     this._isBusy = false;
+    /** @private @type {"params" | "telemetry" | null} */
+    this._rebootConfirmSource = null;
+    /** @private @type {number | null} */
+    this._rebootTimerId = null;
 
     this._el.propsOffCheckboxEl.addEventListener("change", () => {
+      this._resetRebootConfirm();
       this._refreshInterlockState();
     });
     this._el.refreshBtnEl.addEventListener("click", () => {
       void this.refreshFromFc();
+    });
+    this._el.rebootBtnEl.addEventListener("click", () => {
+      this._handleRebootClick("params");
+    });
+    this._el.telemetryRebootBtnEl.addEventListener("click", () => {
+      this._handleRebootClick("telemetry");
     });
   }
 
@@ -174,20 +193,24 @@ export class ParamsConfiguratorView {
   }
 
   /** @private */
-  _canWriteNow() {
+  _canVehicleAcceptCommand() {
     if (this._isBusy) {
       return false;
     }
     if (this._accessMode !== ACCESS_MODE_GUARDED_WRITE) {
       return false;
     }
-    if (!this._el.propsOffCheckboxEl.checked) {
-      return false;
-    }
     if (this._linkState !== LINK_STATE_ONLINE) {
       return false;
     }
     return this._isArmed === false;
+  }
+
+  /** @private */
+  _canWriteNow() {
+    return (
+      this._canVehicleAcceptCommand() && this._el.propsOffCheckboxEl.checked
+    );
   }
 
   /** @private */
@@ -212,6 +235,12 @@ export class ParamsConfiguratorView {
     }
 
     const canWrite = this._canWriteNow();
+    const canQuickReboot = this._canVehicleAcceptCommand();
+    if (!canQuickReboot) {
+      this._resetRebootConfirm();
+    }
+    this._el.rebootBtnEl.disabled = !canWrite;
+    this._el.telemetryRebootBtnEl.disabled = !canQuickReboot;
     const buttons = this._el.gridEl.querySelectorAll("button[data-param-save]");
     for (const btn of buttons) {
       /** @type {HTMLButtonElement} */ (btn).disabled = !canWrite;
@@ -404,6 +433,84 @@ export class ParamsConfiguratorView {
     } catch {
       feedbackEl.dataset.tone = "error";
       feedbackEl.textContent = "خطای شبکه هنگام ارسال پارامتر به سرور.";
+    } finally {
+      this._isBusy = false;
+      this._refreshInterlockState();
+    }
+  }
+
+  /**
+   * Two-step guarded confirmation so a single accidental click never reboots FC.
+   *
+   * @private
+   * @param {"params" | "telemetry"} source
+   */
+  _handleRebootClick(source) {
+    if (this._rebootConfirmSource === source) {
+      this._resetRebootConfirm();
+      const confirmedPropsOff =
+        source === "telemetry" ? true : this._el.propsOffCheckboxEl.checked;
+      void this._submitReboot(confirmedPropsOff);
+      return;
+    }
+    this._resetRebootConfirm();
+    this._rebootConfirmSource = source;
+    if (source === "params") {
+      this._el.rebootBtnEl.textContent = PARAMS_REBOOT_CONFIRM_LABEL;
+      this._el.rebootBtnEl.dataset.confirming = "true";
+    } else {
+      this._el.telemetryRebootBtnEl.textContent = TM_REBOOT_CONFIRM_LABEL;
+      this._el.telemetryRebootBtnEl.dataset.confirming = "true";
+    }
+    this._rebootTimerId = window.setTimeout(() => {
+      this._resetRebootConfirm();
+    }, REBOOT_CONFIRM_WINDOW_MS);
+  }
+
+  /** @private */
+  _resetRebootConfirm() {
+    if (this._rebootTimerId !== null) {
+      window.clearTimeout(this._rebootTimerId);
+      this._rebootTimerId = null;
+    }
+    this._rebootConfirmSource = null;
+    this._el.rebootBtnEl.textContent = PARAMS_REBOOT_DEFAULT_LABEL;
+    delete this._el.rebootBtnEl.dataset.confirming;
+    this._el.telemetryRebootBtnEl.textContent = TM_REBOOT_DEFAULT_LABEL;
+    delete this._el.telemetryRebootBtnEl.dataset.confirming;
+  }
+
+  /**
+   * @private
+   * @param {boolean} hasConfirmedPropsOff
+   */
+  async _submitReboot(hasConfirmedPropsOff) {
+    this._isBusy = true;
+    this._refreshInterlockState();
+    const pendingMsg = "در حال ارسال فرمان تک‌مرحله‌ای ریبوت به کنترلر پرواز...";
+    this._setNote(pendingMsg, "pending");
+    this._el.telemetryNoteEl.textContent = pendingMsg;
+    try {
+      const response = await fetch("./api/fc/reboot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          has_confirmed_props_off: hasConfirmedPropsOff,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const errText = data.detail ?? "فرمان ریبوت رد شد.";
+        this._setNote(errText, "error");
+        this._el.telemetryNoteEl.textContent = errText;
+        return;
+      }
+      this._setNote(data.message_fa, "ok");
+      this._el.telemetryNoteEl.textContent = data.message_fa;
+    } catch {
+      const netErr = "خطای شبکه هنگام ارسال فرمان ریبوت به سرور.";
+      this._setNote(netErr, "error");
+      this._el.telemetryNoteEl.textContent = netErr;
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();

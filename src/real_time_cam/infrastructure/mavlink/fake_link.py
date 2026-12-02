@@ -4,8 +4,12 @@ import math
 from collections.abc import Callable
 from typing import Final
 
-from real_time_cam.domain.params import ParamSpec
-from real_time_cam.domain.ports import CachedParamSample
+from real_time_cam.domain.params import (
+    MAV_CMD_REBOOT_AUTOPILOT_ID,
+    MAV_RESULT_ACCEPTED_CODE,
+    ParamSpec,
+)
+from real_time_cam.domain.ports import CachedParamSample, CommandAckSample
 from real_time_cam.domain.telemetry import VehicleSnapshot
 
 DEMO_ROLL_AMPLITUDE_RAD: Final[float] = 0.35
@@ -58,8 +62,11 @@ class FakeVehicleLink:
         self._snapshot: VehicleSnapshot | None = None
         self._packet_loss_percent: float = 0.0
         self._params: dict[str, CachedParamSample] = {}
+        self._command_acks: dict[int, CommandAckSample] = {}
         self.read_requests: list[str] = []
         self.set_requests: list[tuple[str, float]] = []
+        self.reboot_count: int = 0
+        self.next_reboot_ack_result: int | None = MAV_RESULT_ACCEPTED_CODE
         self.should_drop_param_writes: bool = False
         self.is_running: bool = False
 
@@ -118,6 +125,30 @@ class FakeVehicleLink:
             return sample
         return None
 
+    def send_reboot_autopilot(self) -> None:
+        """Record reboot request and synthesize ``COMMAND_ACK`` if configured."""
+        self.reboot_count += 1
+        self._command_acks.pop(MAV_CMD_REBOOT_AUTOPILOT_ID, None)
+        if self.next_reboot_ack_result is not None:
+            self._command_acks[MAV_CMD_REBOOT_AUTOPILOT_ID] = CommandAckSample(
+                command_id=MAV_CMD_REBOOT_AUTOPILOT_ID,
+                result_code=self.next_reboot_ack_result,
+                received_at_monotonic_s=self._clock(),
+            )
+
+    def wait_for_command_ack(
+        self,
+        command_id: int,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CommandAckSample | None:
+        """Return command ACK immediately if newer than ``min_received_at_s``."""
+        del timeout_s
+        ack = self._command_acks.get(command_id)
+        if ack is not None and ack.received_at_monotonic_s >= min_received_at_s:
+            return ack
+        return None
+
 
 class DemoVehicleLink:
     """Vehicle link that synthesizes telemetry and stores demo parameters."""
@@ -134,6 +165,7 @@ class DemoVehicleLink:
             spec.param_id: CachedParamSample(spec.default_value, now_s)
             for spec in catalog
         }
+        self._last_reboot_ack: CommandAckSample | None = None
 
     def start(self) -> None:
         """Do nothing: the demo link needs no resources."""
@@ -174,4 +206,29 @@ class DemoVehicleLink:
         sample = self._params.get(param_id)
         if sample is not None and sample.received_at_monotonic_s >= min_received_at_s:
             return sample
+        return None
+
+    def send_reboot_autopilot(self) -> None:
+        """Simulate immediate acceptance of an autopilot reboot command."""
+        self._last_reboot_ack = CommandAckSample(
+            command_id=MAV_CMD_REBOOT_AUTOPILOT_ID,
+            result_code=MAV_RESULT_ACCEPTED_CODE,
+            received_at_monotonic_s=self._clock(),
+        )
+
+    def wait_for_command_ack(
+        self,
+        command_id: int,
+        min_received_at_s: float,
+        timeout_s: float,
+    ) -> CommandAckSample | None:
+        """Return simulated ``COMMAND_ACK`` immediately."""
+        del timeout_s
+        ack = self._last_reboot_ack
+        if (
+            ack is not None
+            and ack.command_id == command_id
+            and ack.received_at_monotonic_s >= min_received_at_s
+        ):
+            return ack
         return None
