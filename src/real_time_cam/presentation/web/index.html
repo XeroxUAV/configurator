@@ -49,6 +49,15 @@
         <path d="M20.2 12a8.2 8.2 0 0 1-13.9 5.9L4 15.6" />
         <path d="M3.8 20v-4.4h4.3" />
       </symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.6" />
+        <path d="m15.2 8.8-1.9 4.5-4.5 1.9 1.9-4.5z" />
+        <path d="M12 3.4v1.8M12 18.8v1.8M3.4 12h1.8M18.8 12h1.8" />
+      </symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24">
+        <path d="M15.8 4.6 19.4 8.2 8.6 19H5v-3.6z" />
+        <path d="m13.6 6.8 3.6 3.6" />
+      </symbol>
       <symbol id="i-bolt" viewBox="0 0 24 24">
         <path d="M13.2 2.5 4.8 13.4h5.6l-1.6 8.1 8.4-11.1h-5.5z" />
       </symbol>
@@ -276,8 +285,46 @@
               <header class="rail-head">
                 <div class="rail-title">
                   <h2>Flight Telemetry</h2>
-                  <span id="link-badge" class="chip" data-state="disconnected">Offline</span>
+                  <div class="rail-title-actions">
+                    <button
+                      id="tm-edit-btn"
+                      type="button"
+                      class="btn rail-edit-btn"
+                      data-active="false"
+                      aria-expanded="false"
+                      aria-controls="tm-editor-panel"
+                      title="Choose which telemetry fields are shown"
+                    >
+                      <svg class="icon" aria-hidden="true"><use href="#i-edit" /></svg>
+                      <span id="tm-edit-btn-label">Edit</span>
+                    </button>
+                    <span id="link-badge" class="chip" data-state="disconnected">Offline</span>
+                  </div>
                 </div>
+
+                <section
+                  id="tm-editor-panel"
+                  class="tm-editor"
+                  aria-label="Customize visible telemetry fields"
+                  hidden
+                >
+                  <div class="tm-editor-bar">
+                    <span id="tm-editor-count" class="tm-editor-count">0 / 0 visible</span>
+                    <div class="tm-editor-presets">
+                      <button id="tm-preset-default-btn" type="button" class="tm-preset-btn">
+                        Default
+                      </button>
+                      <button id="tm-preset-all-btn" type="button" class="tm-preset-btn">
+                        All
+                      </button>
+                      <button id="tm-preset-minimal-btn" type="button" class="tm-preset-btn">
+                        Minimal
+                      </button>
+                    </div>
+                  </div>
+                  <div id="tm-editor-groups" class="tm-editor-groups"></div>
+                </section>
+
                 <div class="arm-banner">
                   <span class="arm-label">Arm state</span>
                   <span id="tm-armed" class="arm-value" data-tone="safe">—</span>
@@ -295,20 +342,26 @@
                     </defs>
                     <circle class="att-bezel" cx="100" cy="100" r="86" />
                     <g clip-path="url(#att-clip)">
-                      <g id="att-rotor">
-                        <rect class="att-sky" x="10" y="-160" width="180" height="260" />
-                        <rect class="att-ground" x="10" y="100" width="180" height="260" />
-                        <line class="att-horizon-line" x1="10" y1="100" x2="190" y2="100" />
+                      <g id="att-rotor" data-online="false">
+                        <rect class="att-sky" x="-140" y="-340" width="480" height="440" />
+                        <rect class="att-ground" x="-140" y="100" width="480" height="440" />
+                        <line class="att-horizon-line" x1="-60" y1="100" x2="260" y2="100" />
                         <g id="att-ladder"></g>
                       </g>
                     </g>
                     <g class="att-fixed">
-                      <path class="att-pointer" d="M78 100h14l8 10 8-10h14" />
-                      <circle class="att-hub" cx="100" cy="100" r="2.6" />
+                      <path class="att-pointer" d="M68 100h18l6 7M132 100h-18l-6 7" />
+                      <circle class="att-hub" cx="100" cy="100" r="2.8" />
                     </g>
                     <g id="att-roll-marks"></g>
-                    <path id="att-roll-pointer" class="att-roll-pointer" d="M100 16l6 10h-12z" />
+                    <path
+                      id="att-roll-pointer"
+                      class="att-roll-pointer"
+                      data-online="false"
+                      d="M100 16l5.5 9.5h-11z"
+                    />
                   </svg>
+                  <div id="att-digital-readout" class="att-digital">R --- · P ---</div>
                 </figure>
 
                 <figure class="inst-card inst-battery">
@@ -327,59 +380,7 @@
                 </figure>
               </div>
 
-              <dl class="readouts">
-                <div class="readout readout-mode">
-                  <dt>Flight mode</dt>
-                  <dd><span id="tm-mode" class="readout-value readout-text">—</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Battery</dt>
-                  <dd>
-                    <span id="tm-battery-remaining" class="readout-value">—</span>
-                    <span class="unit">%</span>
-                  </dd>
-                </div>
-                <div class="readout">
-                  <dt>Roll</dt>
-                  <dd><span id="tm-roll" class="readout-value">—</span><span class="unit">deg</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Pitch</dt>
-                  <dd><span id="tm-pitch" class="readout-value">—</span><span class="unit">deg</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Heading</dt>
-                  <dd><span id="tm-yaw" class="readout-value">—</span><span class="unit">deg</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Altitude</dt>
-                  <dd><span id="tm-altitude" class="readout-value">—</span><span class="unit">m</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Ground speed</dt>
-                  <dd>
-                    <span id="tm-ground-speed" class="readout-value">—</span><span class="unit">m/s</span>
-                  </dd>
-                </div>
-                <div class="readout">
-                  <dt>Data age</dt>
-                  <dd><span id="tm-data-age" class="readout-value">—</span><span class="unit">s</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Packet loss</dt>
-                  <dd>
-                    <span id="tm-packet-loss" class="readout-value">—</span><span class="unit">%</span>
-                  </dd>
-                </div>
-                <div class="readout">
-                  <dt>Latitude</dt>
-                  <dd><span id="tm-latitude" class="readout-value readout-coord">—</span></dd>
-                </div>
-                <div class="readout">
-                  <dt>Longitude</dt>
-                  <dd><span id="tm-longitude" class="readout-value readout-coord">—</span></dd>
-                </div>
-              </dl>
+              <dl id="tm-readouts" class="readouts"></dl>
 
               <div class="rail-ticker">
                 <span class="ticker-label">Last FC message</span>
@@ -387,9 +388,9 @@
               </div>
 
               <div class="rail-foot">
-                <button id="tm-reboot-btn" type="button" class="btn btn-danger btn-block" disabled>
-                  <svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg>
-                  Reboot FC (silence buzzer)
+                <button id="tm-compass-reset-btn" type="button" class="btn btn-compass btn-block" disabled>
+                  <svg class="icon" aria-hidden="true"><use href="#i-compass" /></svg>
+                  <span id="tm-compass-reset-label">Reset Compass (0° N)</span>
                 </button>
                 <p id="telemetry-note" class="rail-note" role="status" aria-live="polite">
                   Opening telemetry socket…
@@ -435,10 +436,6 @@
                 <button id="refresh-params-btn" type="button" class="btn">
                   <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>
                   Re-read from FC
-                </button>
-                <button id="reboot-fc-btn" type="button" class="btn btn-danger" disabled>
-                  <svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg>
-                  Reboot FC
                 </button>
               </div>
             </div>

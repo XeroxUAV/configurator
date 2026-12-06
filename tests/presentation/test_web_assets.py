@@ -21,8 +21,12 @@ EXPECTED_WEB_FILES: tuple[str, ...] = (
     "js/ui-view.js",
     "js/rotation.js",
     "js/app.js",
+    "js/hud.js",
     "js/telemetry-client.js",
     "js/telemetry-view.js",
+    "js/params-view.js",
+    "js/fc-logs-client.js",
+    "js/fc-logs-view.js",
 )
 
 EXTERNAL_URL_PATTERN: re.Pattern[str] = re.compile(r"https?://[a-zA-Z0-9]")
@@ -53,6 +57,9 @@ def test_index_html_declares_english_ltr_video_and_es_module_entry() -> None:
     assert 'dir="ltr"' in html_text
     assert 'id="live-video"' in html_text
     assert 'type="module" src="./js/app.js"' in html_text
+    assert "Reboot FC" not in html_text
+    assert 'id="tm-compass-reset-btn"' in html_text
+    assert 'id="tm-edit-btn"' in html_text
 
 
 def test_index_html_declares_every_telemetry_element_wired_by_app_js() -> None:

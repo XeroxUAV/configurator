@@ -1,4 +1,4 @@
-"""Unit tests for the guarded ParamService and all six safety gates."""
+"""Unit tests for the guarded ParamService, safety gates, and compass reset."""
 
 import pytest
 
@@ -13,12 +13,14 @@ from real_time_cam.domain.errors import (
     VehicleCommandRejectedError,
 )
 from real_time_cam.domain.params import (
+    FALLBACK_WMM_LATITUDE_DEG,
+    FALLBACK_WMM_LONGITUDE_DEG,
     MAX_PARAM_WRITE_ATTEMPTS,
+    CompassResetCommand,
     ParamCategory,
     ParamSpec,
     ParamWriteCommand,
     ParamWriteOutcome,
-    RebootCommand,
     WriteAccessMode,
 )
 from real_time_cam.domain.ports import CachedParamSample
@@ -28,9 +30,18 @@ from real_time_cam.infrastructure.mavlink.fake_link import FakeVehicleLink
 
 SAMPLE_CATALOG_COUNT: int = 2
 SECOND_ATTEMPT: int = 2
+LIVE_LAT_DEG: float = 35.75
+LIVE_LON_DEG: float = 51.42
+CUSTOM_YAW_DEG: float = 90.0
 
 
-def _build_snapshot(*, is_armed: bool = False, t_s: float = 10.0) -> VehicleSnapshot:
+def _build_snapshot(
+    *,
+    is_armed: bool = False,
+    t_s: float = 10.0,
+    lat_deg: float | None = None,
+    lon_deg: float | None = None,
+) -> VehicleSnapshot:
     return VehicleSnapshot(
         is_armed=is_armed,
         flight_mode_name="LOITER",
@@ -41,8 +52,8 @@ def _build_snapshot(*, is_armed: bool = False, t_s: float = 10.0) -> VehicleSnap
         roll_rad=0.0,
         pitch_rad=0.0,
         yaw_rad=0.0,
-        latitude_deg=None,
-        longitude_deg=None,
+        latitude_deg=lat_deg,
+        longitude_deg=lon_deg,
         relative_altitude_m=0.0,
         ground_speed_mps=0.0,
     )
@@ -252,34 +263,49 @@ def test_write_raises_timeout_after_max_attempts_without_ack() -> None:
     assert audit.records[-1].outcome == ParamWriteOutcome.TIMEOUT
 
 
-def test_reboot_autopilot_succeeds_single_shot_when_disarmed() -> None:
-    service, link, audit = _build_harness()
-    receipt = service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
+def test_reset_compass_uses_fallback_wmm_coords_indoors_and_live_gps_outdoors() -> None:
+    """Verify compass reset works even in read-only mode when disarmed + online."""
+    service, link, audit = _build_harness(access_mode=WriteAccessMode.READ_ONLY)
+    receipt = service.reset_compass(CompassResetCommand(yaw_deg=0.0))
     assert receipt.ack_result_code == 0
-    assert link.reboot_count == 1
+    assert link.compass_reset_requests[-1] == pytest.approx(
+        (0.0, FALLBACK_WMM_LATITUDE_DEG, FALLBACK_WMM_LONGITUDE_DEG)
+    )
     assert audit.records[-1].outcome == ParamWriteOutcome.CONFIRMED
 
+    link.set_snapshot(
+        _build_snapshot(
+            is_armed=False, t_s=10.0, lat_deg=LIVE_LAT_DEG, lon_deg=LIVE_LON_DEG
+        )
+    )
+    receipt2 = service.reset_compass(CompassResetCommand(yaw_deg=CUSTOM_YAW_DEG))
+    assert receipt2.yaw_deg == pytest.approx(CUSTOM_YAW_DEG)
+    assert link.compass_reset_requests[-1] == pytest.approx(
+        (CUSTOM_YAW_DEG, LIVE_LAT_DEG, LIVE_LON_DEG)
+    )
 
-def test_reboot_autopilot_blocked_when_armed_or_props_not_confirmed() -> None:
+
+def test_reset_compass_blocked_when_armed_or_offline() -> None:
     service, link, _audit = _build_harness()
-    with pytest.raises(ParamWriteBlockedError):
-        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=False))
-
     link.set_snapshot(_build_snapshot(is_armed=True, t_s=10.0))
     with pytest.raises(ParamWriteBlockedError, match="ARMED"):
-        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
-    assert link.reboot_count == 0
+        service.reset_compass(CompassResetCommand())
+    assert link.compass_reset_requests == []
+
+    link.set_snapshot(None)
+    with pytest.raises(ParamWriteBlockedError, match="ONLINE"):
+        service.reset_compass(CompassResetCommand())
 
 
-def test_reboot_autopilot_never_retries_on_timeout_or_rejection() -> None:
+def test_reset_compass_never_retries_on_rejection_or_timeout() -> None:
     service, link, audit = _build_harness()
-    link.next_reboot_ack_result = 4  # MAV_RESULT_FAILED
+    link.next_compass_ack_result = 4  # MAV_RESULT_FAILED
     with pytest.raises(VehicleCommandRejectedError):
-        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
-    assert link.reboot_count == 1
+        service.reset_compass(CompassResetCommand())
+    assert len(link.compass_reset_requests) == 1
     assert audit.records[-1].outcome == ParamWriteOutcome.REJECTED
 
-    link.next_reboot_ack_result = None
+    link.next_compass_ack_result = None
     with pytest.raises(ParamWriteTimeoutError):
-        service.reboot_autopilot(RebootCommand(has_confirmed_props_off=True))
-    assert link.reboot_count == SECOND_ATTEMPT  # 1 + 1 single-shot, zero auto-retry
+        service.reset_compass(CompassResetCommand())
+    assert len(link.compass_reset_requests) == SECOND_ATTEMPT

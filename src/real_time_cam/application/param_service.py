@@ -16,33 +16,50 @@ from real_time_cam.domain.errors import (
 )
 from real_time_cam.domain.params import (
     COMMAND_ACK_TIMEOUT_S,
-    MAV_CMD_REBOOT_AUTOPILOT_ID,
+    COMPASS_RESET_AUDIT_ACTION_ID,
+    FALLBACK_WMM_LATITUDE_DEG,
+    FALLBACK_WMM_LONGITUDE_DEG,
+    MAV_CMD_FIXED_MAG_CAL_YAW_ID,
     MAV_RESULT_ACCEPTED_CODE,
     MAX_PARAM_WRITE_ATTEMPTS,
     PARAM_ACK_TIMEOUT_S,
     PARAM_REFRESH_WAIT_S,
-    REBOOT_AUDIT_ACTION_ID,
+    CompassResetCommand,
+    CompassResetReceipt,
     ParamAuditRecord,
     ParamSpec,
     ParamState,
     ParamWriteCommand,
     ParamWriteOutcome,
     ParamWriteReceipt,
-    RebootCommand,
-    RebootReceipt,
     WriteAccessMode,
+    normalize_compass_yaw_deg,
     validate_requested_value,
     values_match,
 )
 from real_time_cam.domain.ports import ParamAuditPort, ParamTransportPort
-from real_time_cam.domain.telemetry import LinkState
+from real_time_cam.domain.telemetry import LinkState, VehicleSnapshot
 
 PER_PARAM_REFRESH_SLICE_S: Final[float] = 0.12
+MIN_VALID_COORD_DEG: Final[float] = 1e-4
 
 
 def default_utc_iso_now() -> str:
     """Return current UTC timestamp in ISO-8601 format."""
     return datetime.now(UTC).isoformat()
+
+
+def _resolve_wmm_coordinates(snapshot: VehicleSnapshot) -> tuple[float, float]:
+    """Select live GNSS coordinates if valid, else fallback bench coordinates."""
+    lat = snapshot.latitude_deg
+    lon = snapshot.longitude_deg
+    if (
+        lat is not None
+        and lon is not None
+        and (abs(lat) > MIN_VALID_COORD_DEG or abs(lon) > MIN_VALID_COORD_DEG)
+    ):
+        return lat, lon
+    return FALLBACK_WMM_LATITUDE_DEG, FALLBACK_WMM_LONGITUDE_DEG
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +73,7 @@ class ParamServiceConfig:
 
 
 class ParamService:
-    """Coordinates allow-listed parameter reads and safety-gated writes."""
+    """Coordinates allow-listed parameter reads, writes, and compass alignment."""
 
     def __init__(
         self,
@@ -119,7 +136,7 @@ class ParamService:
         normalized_id = command.param_id.strip().upper()
         spec = self._lookup_spec(normalized_id)
         validated = validate_requested_value(spec, command.requested_value)
-        self._enforce_safety_gates(spec.param_id, validated, command)
+        self._enforce_param_safety_gates(spec.param_id, validated, command)
         if not self._write_lock.acquire(blocking=False):
             self._audit.append_record(
                 ParamAuditRecord(
@@ -140,26 +157,21 @@ class ParamService:
         finally:
             self._write_lock.release()
 
-    def reboot_autopilot(self, command: RebootCommand) -> RebootReceipt:
-        """Send a single guarded reboot command to a disarmed autopilot."""
-        self._enforce_safety_gates(REBOOT_AUDIT_ACTION_ID, 1.0, command)
+    def reset_compass(self, command: CompassResetCommand) -> CompassResetReceipt:
+        """Send a single-shot disarmed compass yaw alignment command to the FC."""
+        yaw_deg = normalize_compass_yaw_deg(command.yaw_deg)
+        snapshot = self._require_disarmed_vehicle_for_compass(yaw_deg)
         if not self._write_lock.acquire(blocking=False):
-            self._audit.append_record(
-                ParamAuditRecord(
-                    timestamp_iso=self._config.utc_iso_clock(),
-                    param_id=REBOOT_AUDIT_ACTION_ID,
-                    previous_value=None,
-                    requested_value=1.0,
-                    confirmed_value=None,
-                    attempts_used=0,
-                    outcome=ParamWriteOutcome.CONFLICT,
-                    detail="Another FC action is already in progress.",
-                )
+            self._audit_compass(
+                yaw_deg,
+                None,
+                ParamWriteOutcome.CONFLICT,
+                "Another FC action is already in progress.",
             )
-            msg = "عملیات دیگری روی کنترلر پرواز در جریان است؛ چند لحظه صبر کنید."
+            msg = "Another flight-controller action is already in progress."
             raise ParamWriteConflictError(msg)
         try:
-            return self._execute_locked_reboot()
+            return self._execute_locked_compass_reset(yaw_deg, snapshot)
         finally:
             self._write_lock.release()
 
@@ -170,13 +182,13 @@ class ParamService:
             raise UnknownParamError(msg)
         return spec
 
-    def _enforce_safety_gates(
+    def _enforce_param_safety_gates(
         self,
         param_id: str,
         validated: float,
-        command: ParamWriteCommand | RebootCommand,
+        command: ParamWriteCommand,
     ) -> None:
-        reason = self._check_block_reason(command)
+        reason = self._check_param_block_reason(command)
         if reason is None:
             return
         self._audit.append_record(
@@ -193,9 +205,7 @@ class ParamService:
         )
         raise ParamWriteBlockedError(reason)
 
-    def _check_block_reason(
-        self, command: ParamWriteCommand | RebootCommand
-    ) -> str | None:
+    def _check_param_block_reason(self, command: ParamWriteCommand) -> str | None:
         if self._config.access_mode != WriteAccessMode.GUARDED_WRITE:
             return (
                 "سرور در حالت فقط‌خواندنی است؛ برای مجوز ویرایش با فلگ "
@@ -212,6 +222,18 @@ class ParamService:
         if frame.snapshot.is_armed:
             return "موتورها مسلح (ARMED) هستند! تغییر پارامتر در حالت مسلح ممنوع است."
         return None
+
+    def _require_disarmed_vehicle_for_compass(self, yaw_deg: float) -> VehicleSnapshot:
+        frame = self._monitor.build_frame()
+        if frame.link_state != LinkState.ONLINE or frame.snapshot is None:
+            reason = "FC telemetry link is not ONLINE — cannot reset compass."
+            self._audit_compass(yaw_deg, None, ParamWriteOutcome.BLOCKED, reason)
+            raise ParamWriteBlockedError(reason)
+        if frame.snapshot.is_armed:
+            reason = "Motors are ARMED — compass reset is forbidden while armed."
+            self._audit_compass(yaw_deg, None, ParamWriteOutcome.BLOCKED, reason)
+            raise ParamWriteBlockedError(reason)
+        return frame.snapshot
 
     def _execute_locked_write(
         self, param_id: str, validated: float
@@ -285,44 +307,50 @@ class ParamService:
                 return sample.value, attempt
         return None, MAX_PARAM_WRITE_ATTEMPTS
 
-    def _execute_locked_reboot(self) -> RebootReceipt:
+    def _execute_locked_compass_reset(
+        self, yaw_deg: float, snapshot: VehicleSnapshot
+    ) -> CompassResetReceipt:
+        lat_deg, lon_deg = _resolve_wmm_coordinates(snapshot)
         sent_at_s = self._config.clock()
-        self._transport.send_reboot_autopilot()
+        self._transport.send_compass_reset(yaw_deg, lat_deg, lon_deg)
         ack = self._transport.wait_for_command_ack(
-            MAV_CMD_REBOOT_AUTOPILOT_ID, sent_at_s, COMMAND_ACK_TIMEOUT_S
+            MAV_CMD_FIXED_MAG_CAL_YAW_ID, sent_at_s, COMMAND_ACK_TIMEOUT_S
         )
         if ack is None:
-            self._audit_reboot(None, ParamWriteOutcome.TIMEOUT, "No COMMAND_ACK.")
-            msg = (
-                "فرمان ریبوت ارسال شد اما تأییدیه COMMAND_ACK نرسید "
-                "(اگر برد در حال ریست است چند ثانیه صبر کنید)."
+            self._audit_compass(
+                yaw_deg, None, ParamWriteOutcome.TIMEOUT, "No COMMAND_ACK."
             )
+            msg = "Compass reset command sent, but no COMMAND_ACK arrived in time."
             raise ParamWriteTimeoutError(msg)
         if ack.result_code != MAV_RESULT_ACCEPTED_CODE:
             detail = f"COMMAND_ACK rejected with code={ack.result_code}."
-            self._audit_reboot(
-                float(ack.result_code), ParamWriteOutcome.REJECTED, detail
+            self._audit_compass(
+                yaw_deg, float(ack.result_code), ParamWriteOutcome.REJECTED, detail
             )
-            msg = f"کنترلر پرواز فرمان ریبوت را نپذیرفت (کد نتیجه: {ack.result_code})."
+            msg = f"FC rejected compass reset (MAV_RESULT={ack.result_code})."
             raise VehicleCommandRejectedError(msg)
-        self._audit_reboot(0.0, ParamWriteOutcome.CONFIRMED, "Reboot accepted.")
-        return RebootReceipt(
+        self._audit_compass(
+            yaw_deg, 0.0, ParamWriteOutcome.CONFIRMED, "Compass reset accepted."
+        )
+        return CompassResetReceipt(
             ack_result_code=ack.result_code,
-            message_fa=(
-                "فرمان ریبوت پذیرفته شد؛ کنترلر پرواز در حال راه‌اندازی مجدد است "
-                "(بوق قطع می‌شود و تله‌متری چند ثانیه دیگر خودکار برمی‌گردد)."
-            ),
+            yaw_deg=yaw_deg,
+            message=f"Compass offsets aligned to {yaw_deg:.0f}° via WMM.",
         )
 
-    def _audit_reboot(
-        self, confirmed: float | None, outcome: ParamWriteOutcome, detail: str
+    def _audit_compass(
+        self,
+        yaw_deg: float,
+        confirmed: float | None,
+        outcome: ParamWriteOutcome,
+        detail: str,
     ) -> None:
         self._audit.append_record(
             ParamAuditRecord(
                 timestamp_iso=self._config.utc_iso_clock(),
-                param_id=REBOOT_AUDIT_ACTION_ID,
+                param_id=COMPASS_RESET_AUDIT_ACTION_ID,
                 previous_value=None,
-                requested_value=1.0,
+                requested_value=yaw_deg,
                 confirmed_value=confirmed,
                 attempts_used=1,
                 outcome=outcome,

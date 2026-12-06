@@ -33,9 +33,11 @@ from real_time_cam.domain.errors import (
     UnknownParamError,
     VehicleCommandRejectedError,
 )
-from real_time_cam.domain.params import ParamWriteCommand, RebootCommand
+from real_time_cam.domain.params import CompassResetCommand, ParamWriteCommand
 from real_time_cam.domain.ports import VehicleLinkPort
 from real_time_cam.presentation.api.dto import (
+    CompassResetRequestDto,
+    CompassResetResponseDto,
     FcLogHistoryDto,
     FcLogWsHistoryFrameDto,
     FcLogWsLiveFrameDto,
@@ -43,14 +45,12 @@ from real_time_cam.presentation.api.dto import (
     ParamCatalogResponseDto,
     ParamWriteRequestDto,
     ParamWriteResponseDto,
-    RebootRequestDto,
-    RebootResponseDto,
     TelemetryFrameDto,
+    build_compass_reset_response_dto,
     build_fc_log_entry_dto,
     build_fc_log_history_dto,
     build_param_catalog_dto,
     build_param_write_response_dto,
-    build_reboot_response_dto,
     build_telemetry_frame_dto,
 )
 
@@ -226,16 +226,18 @@ def _build_param_router(dependencies: ApiDependencies) -> APIRouter:
             _raise_http_for_domain_error(exc)
         return build_param_write_response_dto(receipt)
 
-    @router.post("/api/fc/reboot")
-    async def reboot_fc(body: RebootRequestDto, request: Request) -> RebootResponseDto:
+    @router.post("/api/fc/compass-reset")
+    async def reset_compass(
+        body: CompassResetRequestDto, request: Request
+    ) -> CompassResetResponseDto:
         _enforce_http_origin(request, dependencies.extra_allowed_origins)
         service = _require_param_service(dependencies.param_service)
-        cmd = RebootCommand(has_confirmed_props_off=body.has_confirmed_props_off)
+        cmd = CompassResetCommand(yaw_deg=body.yaw_deg)
         try:
-            receipt = await asyncio.to_thread(service.reboot_autopilot, cmd)
+            receipt = await asyncio.to_thread(service.reset_compass, cmd)
         except DomainError as exc:
             _raise_http_for_domain_error(exc)
-        return build_reboot_response_dto(receipt)
+        return build_compass_reset_response_dto(receipt)
 
     return router
 

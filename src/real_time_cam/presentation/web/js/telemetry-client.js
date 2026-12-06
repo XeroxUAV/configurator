@@ -14,15 +14,38 @@ const RECONNECT_BACKOFF_FACTOR = 2;
  * @typedef {Object} VehicleDto
  * @property {boolean} is_armed
  * @property {string} flight_mode_name
+ * @property {string | null} [system_status_name]
  * @property {number | null} battery_voltage_v
+ * @property {number | null} [battery_current_a]
+ * @property {number | null} [battery_power_w]
+ * @property {number | null} [battery_consumed_mah]
  * @property {number | null} battery_remaining_percent
+ * @property {number | null} [cpu_load_percent]
  * @property {number | null} roll_rad
  * @property {number | null} pitch_rad
  * @property {number | null} yaw_rad
+ * @property {number | null} [roll_speed_radps]
+ * @property {number | null} [pitch_speed_radps]
+ * @property {number | null} [yaw_speed_radps]
  * @property {number | null} latitude_deg
  * @property {number | null} longitude_deg
  * @property {number | null} relative_altitude_m
+ * @property {number | null} [amsl_altitude_m]
  * @property {number | null} ground_speed_mps
+ * @property {number | null} [airspeed_mps]
+ * @property {number | null} [climb_rate_mps]
+ * @property {number | null} [throttle_percent]
+ * @property {number | null} [gps_fix_type]
+ * @property {number | null} [gps_satellites]
+ * @property {number | null} [gps_hdop]
+ * @property {number | null} [home_distance_m]
+ * @property {number | null} [wp_distance_m]
+ * @property {number | null} [alt_error_m]
+ * @property {number | null} [rc_rssi_percent]
+ * @property {number | null} [vibe_x_mps2]
+ * @property {number | null} [vibe_y_mps2]
+ * @property {number | null} [vibe_z_mps2]
+ * @property {number | null} [vibe_clipping_count]
  */
 
 /**

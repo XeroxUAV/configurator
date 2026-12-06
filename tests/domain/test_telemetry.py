@@ -9,10 +9,13 @@ from real_time_cam.domain.telemetry import (
     HEARTBEAT_STALE_AFTER_S,
     LinkState,
     VehicleSnapshot,
+    compute_horizontal_distance_m,
     compute_link_state,
 )
 
 FRESH_AGE_S: float = 0.2
+ONE_DEG_LAT_APPROX_M: float = 111_195.0
+DIST_TOLERANCE_M: float = 500.0
 
 
 @pytest.mark.parametrize(
@@ -42,5 +45,13 @@ def test_vehicle_snapshot_is_immutable_with_unknown_optional_fields() -> None:
 
     assert snapshot.battery_voltage_v is None
     assert snapshot.latitude_deg is None
+    assert snapshot.vibe_x_mps2 is None
     with pytest.raises(FrozenInstanceError):
         snapshot.is_armed = True  # ty: ignore[invalid-assignment]
+
+
+def test_compute_horizontal_distance_m_returns_zero_and_meridian_arc() -> None:
+    """Verify Haversine distance is 0 at origin and ~111.2 km per latitude degree."""
+    assert compute_horizontal_distance_m(35.8, 51.4, 35.8, 51.4) == pytest.approx(0.0)
+    dist = compute_horizontal_distance_m(35.0, 51.0, 36.0, 51.0)
+    assert dist == pytest.approx(ONE_DEG_LAT_APPROX_M, abs=DIST_TOLERANCE_M)

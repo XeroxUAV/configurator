@@ -152,7 +152,7 @@ class VehicleLinkPort(Protocol):
 
 
 class ParamTransportPort(Protocol):
-    """Port for reading and confirming individual MAVLink parameters."""
+    """Port for reading and confirming MAVLink parameters and ground commands."""
 
     def get_cached_param(self, param_id: str) -> CachedParamSample | None:
         """Return the newest cached ``PARAM_VALUE`` for ``param_id``, if any."""
@@ -175,8 +175,13 @@ class ParamTransportPort(Protocol):
         """Block up to ``timeout_s`` until a fresh ``PARAM_VALUE`` arrives."""
         ...
 
-    def send_reboot_autopilot(self) -> None:
-        """Send a single ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1) frame."""
+    def send_compass_reset(
+        self,
+        yaw_deg: float,
+        latitude_deg: float,
+        longitude_deg: float,
+    ) -> None:
+        """Send a single ``MAV_CMD_FIXED_MAG_CAL_YAW`` command to align compass."""
         ...
 
     def wait_for_command_ack(

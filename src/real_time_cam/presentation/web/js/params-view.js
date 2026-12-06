@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Guarded Flight-Controller Parameter Configurator view and REST client.
- * Enforces UI-side safety interlocks mirroring the backend ParamService gates.
+ * Guarded Flight-Controller Parameter Configurator view, live current-value
+ * readout boxes, and single-shot disarmed Compass Reset controller.
  */
 
 /** @type {Readonly<Record<string, string>>} */
@@ -23,11 +23,10 @@ const CATEGORY_ORDER = Object.freeze([
 
 const ACCESS_MODE_GUARDED_WRITE = "guarded_write";
 const LINK_STATE_ONLINE = "online";
-const REBOOT_CONFIRM_WINDOW_MS = 4000;
-const PARAMS_REBOOT_DEFAULT_LABEL = "Reboot FC (silence buzzer)";
-const PARAMS_REBOOT_CONFIRM_LABEL = "Confirm FC reboot? Click again";
-const TM_REBOOT_DEFAULT_LABEL = "Reboot FC (silence buzzer)";
-const TM_REBOOT_CONFIRM_LABEL = "Props off? Click again to reboot";
+const COMPASS_CONFIRM_WINDOW_MS = 4000;
+const COMPASS_RESET_DEFAULT_LABEL = "Reset Compass (0° N)";
+const COMPASS_RESET_CONFIRM_LABEL = "Nose facing North? Click again";
+const FLOAT_MATCH_TOLERANCE = 1e-3;
 
 /**
  * Format a numeric parameter value cleanly without float32 noise.
@@ -42,6 +41,23 @@ export function formatParamNumber(value, step) {
   }
   const decimals = step < 1 ? 1 : 0;
   return value.toFixed(decimals);
+}
+
+/**
+ * Resolve the human-readable option label for an enum-coded parameter value.
+ *
+ * @param {ParamCatalogItem} item
+ * @param {number | null} value
+ * @returns {string | null}
+ */
+function findChoiceLabel(item, value) {
+  if (value === null || item.choices.length === 0) {
+    return null;
+  }
+  const match = item.choices.find(
+    (choice) => Math.abs(choice.value - value) <= FLOAT_MATCH_TOLERANCE,
+  );
+  return match ? match.label_fa : null;
 }
 
 /**
@@ -73,8 +89,8 @@ export function formatParamNumber(value, step) {
  * @property {HTMLElement} statusNoteEl
  * @property {HTMLInputElement} propsOffCheckboxEl
  * @property {HTMLButtonElement} refreshBtnEl
- * @property {HTMLButtonElement} rebootBtnEl
- * @property {HTMLButtonElement} telemetryRebootBtnEl
+ * @property {HTMLButtonElement} compassResetBtnEl
+ * @property {HTMLElement} compassResetLabelEl
  * @property {HTMLElement} telemetryNoteEl
  * @property {HTMLElement} categoryTabsEl
  * @property {HTMLElement} gridEl
@@ -99,23 +115,19 @@ export class ParamsConfiguratorView {
     this._isArmed = null;
     /** @private */
     this._isBusy = false;
-    /** @private @type {"params" | "telemetry" | null} */
-    this._rebootConfirmSource = null;
+    /** @private */
+    this._isCompassConfirming = false;
     /** @private @type {number | null} */
-    this._rebootTimerId = null;
+    this._compassTimerId = null;
 
     this._el.propsOffCheckboxEl.addEventListener("change", () => {
-      this._resetRebootConfirm();
       this._refreshInterlockState();
     });
     this._el.refreshBtnEl.addEventListener("click", () => {
       void this.refreshFromFc();
     });
-    this._el.rebootBtnEl.addEventListener("click", () => {
-      this._handleRebootClick("params");
-    });
-    this._el.telemetryRebootBtnEl.addEventListener("click", () => {
-      this._handleRebootClick("telemetry");
+    this._el.compassResetBtnEl.addEventListener("click", () => {
+      this._handleCompassResetClick();
     });
   }
 
@@ -134,7 +146,10 @@ export class ParamsConfiguratorView {
       const payload = await response.json();
       this._applyCatalogPayload(payload);
     } catch {
-      this._setNote("Could not load the parameter catalog from the ground station.", "error");
+      this._setNote(
+        "Could not load the parameter catalog from the ground station.",
+        "error",
+      );
     }
   }
 
@@ -193,23 +208,21 @@ export class ParamsConfiguratorView {
   }
 
   /** @private */
-  _canVehicleAcceptCommand() {
+  _canResetCompassNow() {
     if (this._isBusy) {
       return false;
     }
-    if (this._accessMode !== ACCESS_MODE_GUARDED_WRITE) {
-      return false;
-    }
-    if (this._linkState !== LINK_STATE_ONLINE) {
-      return false;
-    }
-    return this._isArmed === false;
+    return this._linkState === LINK_STATE_ONLINE && this._isArmed === false;
   }
 
   /** @private */
-  _canWriteNow() {
+  _canWriteParamNow() {
     return (
-      this._canVehicleAcceptCommand() && this._el.propsOffCheckboxEl.checked
+      !this._isBusy &&
+      this._accessMode === ACCESS_MODE_GUARDED_WRITE &&
+      this._linkState === LINK_STATE_ONLINE &&
+      this._isArmed === false &&
+      this._el.propsOffCheckboxEl.checked
     );
   }
 
@@ -234,13 +247,13 @@ export class ParamsConfiguratorView {
       badge.dataset.state = "live";
     }
 
-    const canWrite = this._canWriteNow();
-    const canQuickReboot = this._canVehicleAcceptCommand();
-    if (!canQuickReboot) {
-      this._resetRebootConfirm();
+    const canResetCompass = this._canResetCompassNow();
+    if (!canResetCompass) {
+      this._resetCompassConfirm();
     }
-    this._el.rebootBtnEl.disabled = !canWrite;
-    this._el.telemetryRebootBtnEl.disabled = !canQuickReboot;
+    this._el.compassResetBtnEl.disabled = !canResetCompass;
+
+    const canWrite = this._canWriteParamNow();
     const buttons = this._el.gridEl.querySelectorAll("button[data-param-save]");
     for (const btn of buttons) {
       /** @type {HTMLButtonElement} */ (btn).disabled = !canWrite;
@@ -309,27 +322,35 @@ export class ParamsConfiguratorView {
     desc.className = "param-desc";
     desc.textContent = item.description_fa;
 
+    const currentBox = this._buildCurrentValueBox(item);
+
     const metaRow = document.createElement("div");
     metaRow.className = "param-meta-row";
-    const currentSpan = document.createElement("span");
-    currentSpan.append("FC value: ");
-    const currentStrong = document.createElement("strong");
-    currentStrong.className = "param-current-val";
-    currentStrong.textContent = formatParamNumber(item.current_value, item.step);
-    currentSpan.append(currentStrong, ` ${item.unit}`);
-
-    const rangeSpan = document.createElement("span");
     const rangeCode = document.createElement("code");
     const minText = formatParamNumber(item.min_value, item.step);
     const maxText = formatParamNumber(item.max_value, item.step);
     const defaultText = formatParamNumber(item.default_value, item.step);
     rangeCode.textContent = `[${minText} .. ${maxText}]`;
-    rangeSpan.append("Range: ", rangeCode, ` (default ${defaultText})`);
-    metaRow.append(currentSpan, rangeSpan);
+    const rangeSpan = document.createElement("span");
+    rangeSpan.append("Safe range: ", rangeCode);
+    const defSpan = document.createElement("span");
+    defSpan.append(`Default: ${defaultText} ${item.unit}`);
+    metaRow.append(rangeSpan, defSpan);
 
     const controlRow = document.createElement("div");
     controlRow.className = "param-control-row";
     const inputControl = this._buildValueControl(item);
+
+    const syncDirtyFlag = () => {
+      const candidate = Number(inputControl.value);
+      const isModified =
+        item.current_value !== null &&
+        Number.isFinite(candidate) &&
+        Math.abs(candidate - item.current_value) > FLOAT_MATCH_TOLERANCE;
+      card.dataset.dirty = String(isModified);
+    };
+    inputControl.addEventListener("input", syncDirtyFlag);
+    inputControl.addEventListener("change", syncDirtyFlag);
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
@@ -342,12 +363,53 @@ export class ParamsConfiguratorView {
 
     saveBtn.addEventListener("click", () => {
       const numericVal = Number(inputControl.value);
-      void this._submitWrite(item, numericVal, feedback, metaRow);
+      void this._submitWrite(item, numericVal, feedback, currentBox, card);
     });
 
     controlRow.append(inputControl, saveBtn);
-    card.append(head, title, desc, metaRow, controlRow, feedback);
+    card.append(head, title, desc, currentBox, metaRow, controlRow, feedback);
     return card;
+  }
+
+  /**
+   * Build the dedicated live-value box inside each parameter card.
+   *
+   * @private
+   * @param {ParamCatalogItem} item
+   * @returns {HTMLElement}
+   */
+  _buildCurrentValueBox(item) {
+    const box = document.createElement("div");
+    box.className = "param-current-box";
+    box.dataset.known = String(item.current_value !== null);
+
+    const info = document.createElement("div");
+    info.className = "param-current-info";
+    const kicker = document.createElement("span");
+    kicker.className = "param-current-kicker";
+    kicker.textContent = "Current on FC";
+
+    const sub = document.createElement("span");
+    sub.className = "param-current-choice";
+    const choiceLabel = findChoiceLabel(item, item.current_value);
+    sub.textContent =
+      item.current_value === null
+        ? "Awaiting FC read…"
+        : (choiceLabel ?? "Live controller value");
+    info.append(kicker, sub);
+
+    const pill = document.createElement("div");
+    pill.className = "param-current-pill";
+    const valStrong = document.createElement("strong");
+    valStrong.className = "param-current-val";
+    valStrong.textContent = formatParamNumber(item.current_value, item.step);
+    const unitSpan = document.createElement("span");
+    unitSpan.className = "param-current-unit";
+    unitSpan.textContent = item.unit;
+    pill.append(valStrong, unitSpan);
+
+    box.append(info, pill);
+    return box;
   }
 
   /**
@@ -364,7 +426,7 @@ export class ParamsConfiguratorView {
         const opt = document.createElement("option");
         opt.value = String(choice.value);
         opt.textContent = choice.label_fa;
-        if (Math.abs(choice.value - initialValue) < 1e-3) {
+        if (Math.abs(choice.value - initialValue) < FLOAT_MATCH_TOLERANCE) {
           opt.selected = true;
         }
         select.appendChild(opt);
@@ -386,9 +448,10 @@ export class ParamsConfiguratorView {
    * @param {ParamCatalogItem} item
    * @param {number} requestedValue
    * @param {HTMLElement} feedbackEl
-   * @param {HTMLElement} metaRowEl
+   * @param {HTMLElement} currentBoxEl
+   * @param {HTMLElement} cardEl
    */
-  async _submitWrite(item, requestedValue, feedbackEl, metaRowEl) {
+  async _submitWrite(item, requestedValue, feedbackEl, currentBoxEl, cardEl) {
     if (!Number.isFinite(requestedValue)) {
       feedbackEl.dataset.tone = "error";
       feedbackEl.textContent = "Enter a valid number.";
@@ -397,7 +460,8 @@ export class ParamsConfiguratorView {
     this._isBusy = true;
     this._refreshInterlockState();
     feedbackEl.dataset.tone = "pending";
-    feedbackEl.textContent = "Backing up, sending PARAM_SET and awaiting FC confirmation…";
+    feedbackEl.textContent =
+      "Backing up, sending PARAM_SET and awaiting FC confirmation…";
     try {
       const response = await fetch(
         `./api/params/${encodeURIComponent(item.param_id)}`,
@@ -419,10 +483,17 @@ export class ParamsConfiguratorView {
       item.current_value = data.confirmed_value;
       const confirmedStr = formatParamNumber(data.confirmed_value, item.step);
       const prevStr = formatParamNumber(data.previous_value, item.step);
-      const valStrong = metaRowEl.querySelector(".param-current-val");
+      currentBoxEl.dataset.known = "true";
+      const valStrong = currentBoxEl.querySelector(".param-current-val");
       if (valStrong) {
         valStrong.textContent = confirmedStr;
       }
+      const choiceSub = currentBoxEl.querySelector(".param-current-choice");
+      if (choiceSub) {
+        choiceSub.textContent =
+          findChoiceLabel(item, data.confirmed_value) ?? "Live controller value";
+      }
+      cardEl.dataset.dirty = "false";
       feedbackEl.dataset.tone = "ok";
       feedbackEl.textContent =
         `Confirmed in ${data.attempts_used} attempt(s): ${prevStr} → ${confirmedStr} ${item.unit}`;
@@ -432,7 +503,8 @@ export class ParamsConfiguratorView {
       );
     } catch {
       feedbackEl.dataset.tone = "error";
-      feedbackEl.textContent = "Network error while sending the parameter to the server.";
+      feedbackEl.textContent =
+        "Network error while sending the parameter to the server.";
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();
@@ -440,77 +512,62 @@ export class ParamsConfiguratorView {
   }
 
   /**
-   * Two-step guarded confirmation so a single accidental click never reboots FC.
+   * Two-step confirmation so an accidental click never overwrites compass offsets.
    *
    * @private
-   * @param {"params" | "telemetry"} source
    */
-  _handleRebootClick(source) {
-    if (this._rebootConfirmSource === source) {
-      this._resetRebootConfirm();
-      const confirmedPropsOff =
-        source === "telemetry" ? true : this._el.propsOffCheckboxEl.checked;
-      void this._submitReboot(confirmedPropsOff);
+  _handleCompassResetClick() {
+    if (this._isCompassConfirming) {
+      this._resetCompassConfirm();
+      void this._submitCompassReset();
       return;
     }
-    this._resetRebootConfirm();
-    this._rebootConfirmSource = source;
-    if (source === "params") {
-      this._el.rebootBtnEl.textContent = PARAMS_REBOOT_CONFIRM_LABEL;
-      this._el.rebootBtnEl.dataset.confirming = "true";
-    } else {
-      this._el.telemetryRebootBtnEl.textContent = TM_REBOOT_CONFIRM_LABEL;
-      this._el.telemetryRebootBtnEl.dataset.confirming = "true";
-    }
-    this._rebootTimerId = window.setTimeout(() => {
-      this._resetRebootConfirm();
-    }, REBOOT_CONFIRM_WINDOW_MS);
+    this._resetCompassConfirm();
+    this._isCompassConfirming = true;
+    this._el.compassResetLabelEl.textContent = COMPASS_RESET_CONFIRM_LABEL;
+    this._el.compassResetBtnEl.dataset.confirming = "true";
+    this._compassTimerId = window.setTimeout(() => {
+      this._resetCompassConfirm();
+    }, COMPASS_CONFIRM_WINDOW_MS);
   }
 
   /** @private */
-  _resetRebootConfirm() {
-    if (this._rebootTimerId !== null) {
-      window.clearTimeout(this._rebootTimerId);
-      this._rebootTimerId = null;
+  _resetCompassConfirm() {
+    if (this._compassTimerId !== null) {
+      window.clearTimeout(this._compassTimerId);
+      this._compassTimerId = null;
     }
-    this._rebootConfirmSource = null;
-    this._el.rebootBtnEl.textContent = PARAMS_REBOOT_DEFAULT_LABEL;
-    delete this._el.rebootBtnEl.dataset.confirming;
-    this._el.telemetryRebootBtnEl.textContent = TM_REBOOT_DEFAULT_LABEL;
-    delete this._el.telemetryRebootBtnEl.dataset.confirming;
+    this._isCompassConfirming = false;
+    this._el.compassResetLabelEl.textContent = COMPASS_RESET_DEFAULT_LABEL;
+    delete this._el.compassResetBtnEl.dataset.confirming;
   }
 
-  /**
-   * @private
-   * @param {boolean} hasConfirmedPropsOff
-   */
-  async _submitReboot(hasConfirmedPropsOff) {
+  /** @private */
+  async _submitCompassReset() {
     this._isBusy = true;
     this._refreshInterlockState();
-    const pendingMsg = "Sending the single-step reboot command to the flight controller…";
-    this._setNote(pendingMsg, "pending");
+    const pendingMsg = "Aligning compass offsets to 0° North via WMM…";
+    this._el.telemetryNoteEl.dataset.tone = "pending";
     this._el.telemetryNoteEl.textContent = pendingMsg;
     try {
-      const response = await fetch("./api/fc/reboot", {
+      const response = await fetch("./api/fc/compass-reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          has_confirmed_props_off: hasConfirmedPropsOff,
-        }),
+        body: JSON.stringify({ yaw_deg: 0 }),
       });
       const data = await response.json();
       if (!response.ok) {
-        const errText = data.detail ?? "The reboot command was rejected.";
-        this._setNote(errText, "error");
+        const errText = data.detail ?? "Compass reset was rejected by the FC.";
+        this._el.telemetryNoteEl.dataset.tone = "error";
         this._el.telemetryNoteEl.textContent = errText;
         return;
       }
-      this._setNote(data.message_fa, "ok");
-      this._el.telemetryNoteEl.textContent = data.message_fa;
+      this._el.telemetryNoteEl.dataset.tone = "ok";
+      this._el.telemetryNoteEl.textContent = data.message;
     } catch {
-      const netErr = "Network error while sending the reboot command.";
-      this._setNote(netErr, "error");
-      this._el.telemetryNoteEl.textContent = netErr;
+      this._el.telemetryNoteEl.dataset.tone = "error";
+      this._el.telemetryNoteEl.textContent =
+        "Network error while sending the compass reset command.";
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();

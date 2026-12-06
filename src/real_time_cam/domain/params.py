@@ -13,9 +13,13 @@ PARAM_REFRESH_WAIT_S: Final[float] = 0.8
 MAX_PARAM_WRITE_ATTEMPTS: Final[int] = 3
 PARAM_FLOAT_TOLERANCE: Final[float] = 1e-3
 PARAM_ID_MAX_LENGTH: Final[int] = 16
-MAV_CMD_REBOOT_AUTOPILOT_ID: Final[int] = 246
+MAV_CMD_FIXED_MAG_CAL_YAW_ID: Final[int] = 42006
 MAV_RESULT_ACCEPTED_CODE: Final[int] = 0
-REBOOT_AUDIT_ACTION_ID: Final[str] = "CMD:REBOOT_FC"
+COMPASS_RESET_AUDIT_ACTION_ID: Final[str] = "CMD:RESET_COMPASS"
+DEFAULT_COMPASS_YAW_DEG: Final[float] = 0.0
+FULL_CIRCLE_DEG: Final[float] = 360.0
+FALLBACK_WMM_LATITUDE_DEG: Final[float] = 35.8012
+FALLBACK_WMM_LONGITUDE_DEG: Final[float] = 51.3947
 
 
 class ParamCategory(StrEnum):
@@ -107,18 +111,19 @@ class ParamWriteReceipt:
 
 
 @dataclass(frozen=True, slots=True)
-class RebootCommand:
-    """Single-shot operator request to reboot a disarmed flight controller."""
+class CompassResetCommand:
+    """Single-shot request to align/reset compass offsets to ``yaw_deg``."""
 
-    has_confirmed_props_off: bool
+    yaw_deg: float = DEFAULT_COMPASS_YAW_DEG
 
 
 @dataclass(frozen=True, slots=True)
-class RebootReceipt:
-    """Confirmed ``COMMAND_ACK`` result for an autopilot reboot command."""
+class CompassResetReceipt:
+    """Confirmed ``COMMAND_ACK`` result for a compass heading reset command."""
 
     ack_result_code: int
-    message_fa: str
+    yaw_deg: float
+    message: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,25 +140,21 @@ class ParamAuditRecord:
     detail: str
 
 
+def normalize_compass_yaw_deg(yaw_deg: float) -> float:
+    """Validate and wrap a compass reference yaw into ``[0, 360)`` degrees."""
+    if not math.isfinite(yaw_deg):
+        msg = "Compass reference yaw must be a finite angle in degrees."
+        raise InvalidParamValueError(msg)
+    return float(yaw_deg % FULL_CIRCLE_DEG)
+
+
 def values_match(first: float, second: float) -> bool:
     """Compare two IEEE-754 float32 MAVLink parameter values within tolerance."""
     return math.isclose(first, second, abs_tol=PARAM_FLOAT_TOLERANCE)
 
 
 def validate_requested_value(spec: ParamSpec, candidate: float) -> float:
-    """Validate finiteness, min/max bounds, and discrete choice membership.
-
-    Args:
-        spec: Allow-listed parameter specification.
-        candidate: Value requested by the operator.
-
-    Returns:
-        Validated float value ready for ``PARAM_SET``.
-
-    Raises:
-        InvalidParamValueError: If ``candidate`` is NaN/Inf, out of bounds, or
-            not among ``spec.choices`` when discrete choices are defined.
-    """
+    """Validate finiteness, min/max bounds, and discrete choice membership."""
     if not math.isfinite(candidate):
         msg = f"Value for {spec.param_id} must be a finite number."
         raise InvalidParamValueError(msg)

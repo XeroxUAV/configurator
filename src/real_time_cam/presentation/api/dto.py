@@ -6,10 +6,11 @@ from pydantic import BaseModel, ConfigDict
 
 from real_time_cam.domain.fc_logs import FcLogEntry, FcLogSource
 from real_time_cam.domain.params import (
+    DEFAULT_COMPASS_YAW_DEG,
+    CompassResetReceipt,
     ParamCategory,
     ParamState,
     ParamWriteReceipt,
-    RebootReceipt,
     WriteAccessMode,
 )
 from real_time_cam.domain.telemetry import LinkState, TelemetryFrame, VehicleSnapshot
@@ -18,21 +19,44 @@ TELEMETRY_SCHEMA_VERSION: Final[int] = 1
 
 
 class VehicleDto(BaseModel):
-    """Vehicle state in SI units; ``None`` means "not received yet"."""
+    """Vehicle state in SI/engineering units; ``None`` means not received yet."""
 
     model_config = ConfigDict(frozen=True)
 
     is_armed: bool
     flight_mode_name: str
+    system_status_name: str | None = None
     battery_voltage_v: float | None
+    battery_current_a: float | None = None
+    battery_power_w: float | None = None
+    battery_consumed_mah: int | None = None
     battery_remaining_percent: int | None
+    cpu_load_percent: float | None = None
     roll_rad: float | None
     pitch_rad: float | None
     yaw_rad: float | None
+    roll_speed_radps: float | None = None
+    pitch_speed_radps: float | None = None
+    yaw_speed_radps: float | None = None
     latitude_deg: float | None
     longitude_deg: float | None
     relative_altitude_m: float | None
+    amsl_altitude_m: float | None = None
     ground_speed_mps: float | None
+    airspeed_mps: float | None = None
+    climb_rate_mps: float | None = None
+    throttle_percent: int | None = None
+    gps_fix_type: int | None = None
+    gps_satellites: int | None = None
+    gps_hdop: float | None = None
+    home_distance_m: float | None = None
+    wp_distance_m: float | None = None
+    alt_error_m: float | None = None
+    rc_rssi_percent: int | None = None
+    vibe_x_mps2: float | None = None
+    vibe_y_mps2: float | None = None
+    vibe_z_mps2: float | None = None
+    vibe_clipping_count: int | None = None
 
 
 class TelemetryFrameDto(BaseModel):
@@ -114,21 +138,22 @@ class ParamWriteResponseDto(BaseModel):
     attempts_used: int
 
 
-class RebootRequestDto(BaseModel):
-    """Request body of ``POST /api/fc/reboot``."""
+class CompassResetRequestDto(BaseModel):
+    """Request body of ``POST /api/fc/compass-reset``."""
 
     model_config = ConfigDict(frozen=True)
 
-    has_confirmed_props_off: bool
+    yaw_deg: float = DEFAULT_COMPASS_YAW_DEG
 
 
-class RebootResponseDto(BaseModel):
-    """Confirmed receipt returned after ``POST /api/fc/reboot``."""
+class CompassResetResponseDto(BaseModel):
+    """Confirmed receipt returned after ``POST /api/fc/compass-reset``."""
 
     model_config = ConfigDict(frozen=True)
 
     ack_result_code: int
-    message_fa: str
+    yaw_deg: float
+    message: str
 
 
 class FcLogEntryDto(BaseModel):
@@ -173,18 +198,44 @@ class FcLogWsLiveFrameDto(BaseModel):
 
 def build_vehicle_dto(snapshot: VehicleSnapshot) -> VehicleDto:
     """Copy the browser-relevant fields of a snapshot into a DTO."""
+    voltage = snapshot.battery_voltage_v
+    current = snapshot.battery_current_a
+    power_w = voltage * current if voltage is not None and current is not None else None
     return VehicleDto(
         is_armed=snapshot.is_armed,
         flight_mode_name=snapshot.flight_mode_name,
-        battery_voltage_v=snapshot.battery_voltage_v,
+        system_status_name=snapshot.system_status_name,
+        battery_voltage_v=voltage,
+        battery_current_a=current,
+        battery_power_w=power_w,
+        battery_consumed_mah=snapshot.battery_consumed_mah,
         battery_remaining_percent=snapshot.battery_remaining_percent,
+        cpu_load_percent=snapshot.cpu_load_percent,
         roll_rad=snapshot.roll_rad,
         pitch_rad=snapshot.pitch_rad,
         yaw_rad=snapshot.yaw_rad,
+        roll_speed_radps=snapshot.roll_speed_radps,
+        pitch_speed_radps=snapshot.pitch_speed_radps,
+        yaw_speed_radps=snapshot.yaw_speed_radps,
         latitude_deg=snapshot.latitude_deg,
         longitude_deg=snapshot.longitude_deg,
         relative_altitude_m=snapshot.relative_altitude_m,
+        amsl_altitude_m=snapshot.amsl_altitude_m,
         ground_speed_mps=snapshot.ground_speed_mps,
+        airspeed_mps=snapshot.airspeed_mps,
+        climb_rate_mps=snapshot.climb_rate_mps,
+        throttle_percent=snapshot.throttle_percent,
+        gps_fix_type=snapshot.gps_fix_type,
+        gps_satellites=snapshot.gps_satellites,
+        gps_hdop=snapshot.gps_hdop,
+        home_distance_m=snapshot.home_distance_m,
+        wp_distance_m=snapshot.wp_distance_m,
+        alt_error_m=snapshot.alt_error_m,
+        rc_rssi_percent=snapshot.rc_rssi_percent,
+        vibe_x_mps2=snapshot.vibe_x_mps2,
+        vibe_y_mps2=snapshot.vibe_y_mps2,
+        vibe_z_mps2=snapshot.vibe_z_mps2,
+        vibe_clipping_count=snapshot.vibe_clipping_count,
     )
 
 
@@ -247,11 +298,14 @@ def build_param_write_response_dto(
     )
 
 
-def build_reboot_response_dto(receipt: RebootReceipt) -> RebootResponseDto:
-    """Convert a confirmed domain reboot receipt into JSON response DTO."""
-    return RebootResponseDto(
+def build_compass_reset_response_dto(
+    receipt: CompassResetReceipt,
+) -> CompassResetResponseDto:
+    """Convert a confirmed domain compass reset receipt into JSON response DTO."""
+    return CompassResetResponseDto(
         ack_result_code=receipt.ack_result_code,
-        message_fa=receipt.message_fa,
+        yaw_deg=receipt.yaw_deg,
+        message=receipt.message,
     )
 
 

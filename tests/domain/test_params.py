@@ -9,9 +9,12 @@ from real_time_cam.domain.params import (
     ParamCategory,
     ParamChoice,
     ParamSpec,
+    normalize_compass_yaw_deg,
     validate_requested_value,
     values_match,
 )
+
+WRAPPED_NEGATIVE_YAW_DEG: float = 270.0
 
 
 def _sample_numeric_spec() -> ParamSpec:
@@ -103,3 +106,11 @@ def test_validate_requested_value_enforces_discrete_enum_choices() -> None:
 def test_values_match_handles_float32_rounding() -> None:
     assert values_match(14.0, 14.00001)
     assert not values_match(14.0, 14.2)
+
+
+def test_normalize_compass_yaw_wraps_and_rejects_nan() -> None:
+    assert normalize_compass_yaw_deg(0.0) == pytest.approx(0.0)
+    assert normalize_compass_yaw_deg(-90.0) == pytest.approx(WRAPPED_NEGATIVE_YAW_DEG)
+    assert normalize_compass_yaw_deg(360.0) == pytest.approx(0.0)
+    with pytest.raises(InvalidParamValueError):
+        normalize_compass_yaw_deg(math.nan)

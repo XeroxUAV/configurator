@@ -43,15 +43,21 @@ PARAM_VALUE_MESSAGE_TYPE: Final[str] = "PARAM_VALUE"
 COMMAND_ACK_MESSAGE_TYPE: Final[str] = "COMMAND_ACK"
 STATUSTEXT_MESSAGE_TYPE: Final[str] = "STATUSTEXT"
 PARAM_READ_BY_NAME_INDEX: Final[int] = -1
-REBOOT_AUTOPILOT_PARAM1: Final[float] = 1.0
+ALL_ENABLED_COMPASSES_MASK: Final[float] = 0.0
 
-SYS_STATUS_INTERVAL_US: Final[int] = 500_000
-ATTITUDE_INTERVAL_US: Final[int] = 100_000
-GLOBAL_POSITION_INTERVAL_US: Final[int] = 200_000
+FAST_ATTITUDE_INTERVAL_US: Final[int] = 100_000
+NAV_RATE_INTERVAL_US: Final[int] = 200_000
+HEALTH_RATE_INTERVAL_US: Final[int] = 500_000
 TARGET_STREAM_INTERVALS_US: Final[tuple[tuple[int, int], ...]] = (
-    (mavlink.MAVLINK_MSG_ID_SYS_STATUS, SYS_STATUS_INTERVAL_US),
-    (mavlink.MAVLINK_MSG_ID_ATTITUDE, ATTITUDE_INTERVAL_US),
-    (mavlink.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, GLOBAL_POSITION_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_ATTITUDE, FAST_ATTITUDE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_GLOBAL_POSITION_INT, NAV_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_VFR_HUD, NAV_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_SYS_STATUS, HEALTH_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_BATTERY_STATUS, HEALTH_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_GPS_RAW_INT, HEALTH_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_VIBRATION, HEALTH_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_RC_CHANNELS, HEALTH_RATE_INTERVAL_US),
+    (mavlink.MAVLINK_MSG_ID_NAV_CONTROLLER_OUTPUT, HEALTH_RATE_INTERVAL_US),
 )
 FALLBACK_STREAM_RATE_HZ: Final[int] = 4
 STREAM_START_FLAG: Final[int] = 1
@@ -114,7 +120,7 @@ def create_pymavlink_decoder() -> TelemetryDecoder:
 
 
 def request_telemetry_streams(sender: MavlinkSender, target: SourceAddress) -> None:
-    """Ask an ArduPilot UART to emit battery, attitude and position telemetry."""
+    """Wake ArduPilot telemetry streams, ensuring 10 Hz ATTITUDE takes precedence."""
     system_id, component_id = target
     sender.send(
         mavlink.MAVLink_heartbeat_message(
@@ -124,6 +130,15 @@ def request_telemetry_streams(sender: MavlinkSender, target: SourceAddress) -> N
             0,
             mavlink.MAV_STATE_ACTIVE,
             MAVLINK_V2_WIRE_VERSION,
+        )
+    )
+    sender.send(
+        mavlink.MAVLink_request_data_stream_message(
+            system_id,
+            component_id,
+            mavlink.MAV_DATA_STREAM_ALL,
+            FALLBACK_STREAM_RATE_HZ,
+            STREAM_START_FLAG,
         )
     )
     for message_id, interval_us in TARGET_STREAM_INTERVALS_US:
@@ -142,15 +157,6 @@ def request_telemetry_streams(sender: MavlinkSender, target: SourceAddress) -> N
                 0.0,
             )
         )
-    sender.send(
-        mavlink.MAVLink_request_data_stream_message(
-            system_id,
-            component_id,
-            mavlink.MAV_DATA_STREAM_ALL,
-            FALLBACK_STREAM_RATE_HZ,
-            STREAM_START_FLAG,
-        )
-    )
 
 
 def _normalize_param_id(raw_param_id: str | bytes) -> str:
@@ -283,30 +289,34 @@ class PymavlinkLink:
                 self._param_cond.wait(timeout=remaining_s)
         return None
 
-    def send_reboot_autopilot(self) -> None:
-        """Send a single-shot ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1)."""
+    def send_compass_reset(
+        self,
+        yaw_deg: float,
+        latitude_deg: float,
+        longitude_deg: float,
+    ) -> None:
+        """Send single-shot ``MAV_CMD_FIXED_MAG_CAL_YAW`` to align compass heading."""
         target = self._decoder.get_vehicle_address()
         connection = self._connection
         if target is None or connection is None:
             return
         with self._param_cond:
-            self._command_acks.pop(mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, None)
+            self._command_acks.pop(mavlink.MAV_CMD_FIXED_MAG_CAL_YAW, None)
         msg = mavlink.MAVLink_command_long_message(
             target[0],
             target[1],
-            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            mavlink.MAV_CMD_FIXED_MAG_CAL_YAW,
             0,
-            REBOOT_AUTOPILOT_PARAM1,
-            0.0,
-            0.0,
-            0.0,
+            float(yaw_deg),
+            ALL_ENABLED_COMPASSES_MASK,
+            float(latitude_deg),
+            float(longitude_deg),
             0.0,
             0.0,
             0.0,
         )
         with self._send_lock:
             connection.mav.send(msg)
-        self._last_stream_request_s = None
 
     def wait_for_command_ack(
         self,
@@ -445,11 +455,14 @@ class PymavlinkLink:
 
     def _should_request_streams(self, now_s: float) -> bool:
         last_stream_s = self._decoder.get_last_stream_at_s()
-        is_stream_silent = (
+        last_attitude_s = self._decoder.get_last_attitude_at_s()
+        needs_wakeup = (
             last_stream_s is None
             or (now_s - last_stream_s) >= STREAM_SILENCE_THRESHOLD_S
+            or last_attitude_s is None
+            or (now_s - last_attitude_s) >= STREAM_SILENCE_THRESHOLD_S
         )
-        if not is_stream_silent:
+        if not needs_wakeup:
             return False
         if self._last_stream_request_s is None:
             return True

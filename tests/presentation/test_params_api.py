@@ -1,4 +1,4 @@
-"""HTTP integration tests for the FC parameter configurator endpoints."""
+"""HTTP integration tests for the FC parameter configurator and compass reset."""
 
 import pytest
 from fastapi import status
@@ -18,9 +18,9 @@ from real_time_cam.presentation.api.server_cli import (
 )
 
 
-def _online_disarmed_snapshot() -> VehicleSnapshot:
+def _online_disarmed_snapshot(*, is_armed: bool = False) -> VehicleSnapshot:
     return VehicleSnapshot(
-        is_armed=False,
+        is_armed=is_armed,
         flight_mode_name="STABILIZE",
         heartbeat_at_monotonic_s=10.0,
         received_at_monotonic_s=10.0,
@@ -38,12 +38,14 @@ def _online_disarmed_snapshot() -> VehicleSnapshot:
 
 def _create_test_client(
     access_mode: WriteAccessMode = WriteAccessMode.GUARDED_WRITE,
+    *,
+    is_armed: bool = False,
 ) -> TestClient:
     catalog = load_param_catalog()
     link = FakeVehicleLink(clock=lambda: 10.0)
     link.seed_param("RTL_ALT", 1500.0, 10.0)
     link.seed_param("ANGLE_MAX", 3000.0, 10.0)
-    link.set_snapshot(_online_disarmed_snapshot())
+    link.set_snapshot(_online_disarmed_snapshot(is_armed=is_armed))
     monitor = VehicleMonitor(link=link, clock=lambda: 10.0)
     service = ParamService(
         monitor=monitor,
@@ -130,7 +132,7 @@ def test_param_routes_return_503_when_service_not_configured() -> None:
         )
 
 
-def test_cli_demo_enables_guarded_writes_automatically() -> None:
+def test_cli_demo_enables_guarded_writes_and_compass_reset() -> None:
     parser = build_server_arg_parser()
     demo_args = parser.parse_args(["--demo"])
     app = build_app_from_args(demo_args)
@@ -139,13 +141,13 @@ def test_cli_demo_enables_guarded_writes_automatically() -> None:
         assert resp.status_code == status.HTTP_200_OK
         assert resp.json()["access_mode"] == "guarded_write"
 
-        reboot_ok = client.post(
-            "/api/fc/reboot", json={"has_confirmed_props_off": True}
-        )
-        assert reboot_ok.status_code == status.HTTP_200_OK
-        assert reboot_ok.json()["ack_result_code"] == 0
+        compass_ok = client.post("/api/fc/compass-reset", json={"yaw_deg": 0.0})
+        assert compass_ok.status_code == status.HTTP_200_OK
+        assert compass_ok.json()["ack_result_code"] == 0
+        assert compass_ok.json()["yaw_deg"] == pytest.approx(0.0)
 
-        reboot_blocked = client.post(
-            "/api/fc/reboot", json={"has_confirmed_props_off": False}
-        )
-        assert reboot_blocked.status_code == status.HTTP_403_FORBIDDEN
+
+def test_compass_reset_blocked_when_vehicle_armed() -> None:
+    with _create_test_client(is_armed=True) as client:
+        resp = client.post("/api/fc/compass-reset", json={"yaw_deg": 0.0})
+        assert resp.status_code == status.HTTP_403_FORBIDDEN

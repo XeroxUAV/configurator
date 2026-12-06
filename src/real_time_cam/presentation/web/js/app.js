@@ -118,7 +118,10 @@ function bootstrapPlayerApp() {
   elements.connectBtnEl.addEventListener("click", () => {
     const targetUrl = elements.whepUrlInputEl.value.trim();
     if (!targetUrl) {
-      view.renderState(PlayerState.ERROR, "Enter the WHEP endpoint of the media relay first.");
+      view.renderState(
+        PlayerState.ERROR,
+        "Enter the WHEP endpoint of the media relay first.",
+      );
       return;
     }
     void whepClient.connect(targetUrl);
@@ -155,7 +158,9 @@ function bootstrapMissionClock() {
     return;
   }
   const paint = () => {
-    clockEl.textContent = new Date().toLocaleTimeString("en-GB", { hour12: false });
+    clockEl.textContent = new Date().toLocaleTimeString("en-GB", {
+      hour12: false,
+    });
   };
   paint();
   window.setInterval(paint, 1000);
@@ -170,8 +175,8 @@ function bootstrapParamsConfigurator() {
     statusNoteEl: requireElement("params-status-note"),
     propsOffCheckboxEl: requireElement("props-off-checkbox"),
     refreshBtnEl: requireElement("refresh-params-btn"),
-    rebootBtnEl: requireElement("reboot-fc-btn"),
-    telemetryRebootBtnEl: requireElement("tm-reboot-btn"),
+    compassResetBtnEl: requireElement("tm-compass-reset-btn"),
+    compassResetLabelEl: requireElement("tm-compass-reset-label"),
     telemetryNoteEl: requireElement("telemetry-note"),
     categoryTabsEl: requireElement("params-category-tabs"),
     gridEl: requireElement("params-grid"),
@@ -219,18 +224,16 @@ function bootstrapTelemetryPanel(paramsView) {
     linkBadgeEl: requireElement("link-badge"),
     noteEl: requireElement("telemetry-note"),
     armedEl: requireElement("tm-armed"),
-    modeEl: requireElement("tm-mode"),
     batteryVoltageEl: requireElement("tm-battery-voltage"),
-    batteryRemainingEl: requireElement("tm-battery-remaining"),
-    rollEl: requireElement("tm-roll"),
-    pitchEl: requireElement("tm-pitch"),
-    yawEl: requireElement("tm-yaw"),
-    altitudeEl: requireElement("tm-altitude"),
-    groundSpeedEl: requireElement("tm-ground-speed"),
-    latitudeEl: requireElement("tm-latitude"),
-    longitudeEl: requireElement("tm-longitude"),
-    dataAgeEl: requireElement("tm-data-age"),
-    packetLossEl: requireElement("tm-packet-loss"),
+    readoutsEl: requireElement("tm-readouts"),
+    editBtnEl: requireElement("tm-edit-btn"),
+    editBtnLabelEl: requireElement("tm-edit-btn-label"),
+    editorPanelEl: requireElement("tm-editor-panel"),
+    editorCountEl: requireElement("tm-editor-count"),
+    editorGroupsEl: requireElement("tm-editor-groups"),
+    presetDefaultBtnEl: requireElement("tm-preset-default-btn"),
+    presetAllBtnEl: requireElement("tm-preset-all-btn"),
+    presetMinimalBtnEl: requireElement("tm-preset-minimal-btn"),
   });
   const telemetryClient = new TelemetryClient({
     url: buildTelemetryWsUrl(window.location),
