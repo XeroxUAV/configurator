@@ -184,6 +184,10 @@ class ParamTransportPort(Protocol):
         """Send a single ``MAV_CMD_FIXED_MAG_CAL_YAW`` command to align compass."""
         ...
 
+    def send_fc_soft_reset(self) -> None:
+        """Send a single ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1) frame."""
+        ...
+
     def wait_for_command_ack(
         self,
         command_id: int,

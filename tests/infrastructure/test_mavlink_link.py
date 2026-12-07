@@ -75,6 +75,8 @@ T0_S: float = 10.0
 T1_S: float = 10.3
 T_COOLDOWN_S: float = 11.0
 T_SILENT_REBOOT_S: float = 15.0
+PRE_REBOOT_BOOT_MS: int = 480_000
+POST_REBOOT_BOOT_MS: int = 1_200
 LOSS_PERCENT: float = 4.0
 WAIT_TIMEOUT_S: float = 2.0
 IDLE_POLL_S: float = 0.01
@@ -421,6 +423,61 @@ def test_link_throttles_stream_requests_and_rewakes_when_attitude_stops() -> Non
     ]
     connection = ScriptedConnection(messages)
     link = _make_link(connection, clock=lambda: next(times, T_SILENT_REBOOT_S))
+
+    link.start()
+    assert connection.drained.wait(timeout=WAIT_TIMEOUT_S)
+    link.stop()
+
+    assert len(connection.mav.sent_messages) == 2 * MESSAGES_PER_WAKEUP_BURST
+
+
+def test_link_detects_fc_reboot_via_boot_ms_rollback_and_rewakes_immediately() -> None:
+    """Verify time_boot_ms rollback clears cached params and re-wakes streams."""
+    att_before = _stamp(
+        mavlink.MAVLink_attitude_message(
+            PRE_REBOOT_BOOT_MS, ROLL_RAD, PITCH_RAD, YAW_RAD, 0.0, 0.0, 0.0
+        )
+    )
+    param_msg = _stamp(
+        mavlink.MAVLink_param_value_message(
+            b"RTL_ALT\x00", 1500.0, mavlink.MAV_PARAM_TYPE_REAL32, 10, 0
+        )
+    )
+    att_after = _stamp(
+        mavlink.MAVLink_attitude_message(
+            POST_REBOOT_BOOT_MS, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        )
+    )
+    times = iter([T0_S, T1_S, T1_S, T_COOLDOWN_S])
+    logs: list[str] = []
+    connection = ScriptedConnection([_heartbeat(), att_before, param_msg, att_after])
+    link = _make_link(connection, clock=lambda: next(times, T_COOLDOWN_S))
+    link.set_log_sink(lambda event: logs.append(event.text))
+
+    link.start()
+    assert connection.drained.wait(timeout=WAIT_TIMEOUT_S)
+    link.stop()
+
+    assert link.get_cached_param("RTL_ALT") is None
+    assert any("FC reboot detected" in line for line in logs)
+    assert len(connection.mav.sent_messages) == 2 * MESSAGES_PER_WAKEUP_BURST
+
+
+def test_link_detects_external_fc_reboot_via_boot_heartbeat_state() -> None:
+    """Verify Mission Planner reboot (STANDBY -> BOOT) re-wakes Pi UART streams."""
+    boot_hb = _stamp(
+        mavlink.MAVLink_heartbeat_message(
+            mavlink.MAV_TYPE_QUADROTOR,
+            mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
+            DISARMED_BASE_MODE,
+            COPTER_STABILIZE_MODE,
+            mavlink.MAV_STATE_BOOT,
+            3,
+        )
+    )
+    times = iter([T0_S, T1_S, T_COOLDOWN_S])
+    connection = ScriptedConnection([_heartbeat(), _attitude(), boot_hb])
+    link = _make_link(connection, clock=lambda: next(times, T_COOLDOWN_S))
 
     link.start()
     assert connection.drained.wait(timeout=WAIT_TIMEOUT_S)

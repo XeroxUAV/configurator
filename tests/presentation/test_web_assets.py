@@ -58,6 +58,7 @@ def test_index_html_declares_english_ltr_video_and_es_module_entry() -> None:
     assert 'id="live-video"' in html_text
     assert 'type="module" src="./js/app.js"' in html_text
     assert "Reboot FC" not in html_text
+    assert 'id="tm-silence-buzzer-btn"' in html_text
     assert 'id="tm-compass-reset-btn"' in html_text
     assert 'id="tm-edit-btn"' in html_text
 

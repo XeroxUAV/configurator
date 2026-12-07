@@ -38,6 +38,13 @@ MIN_NONZERO_COORD_DEG: Final[float] = 1e-4
 
 HEARTBEAT_MESSAGE_TYPE: Final[str] = "HEARTBEAT"
 ATTITUDE_MESSAGE_TYPE: Final[str] = "ATTITUDE"
+SYS_STATUS_MESSAGE_TYPE: Final[str] = "SYS_STATUS"
+BOOT_ROLLBACK_TOLERANCE_MS: Final[int] = 1000
+REBOOT_GAP_MIN_S: Final[float] = 1.5
+BOOTING_STATE_NAMES: Final[frozenset[str]] = frozenset({"UNINIT", "BOOT"})
+OPERATIONAL_STATE_NAMES: Final[frozenset[str]] = frozenset(
+    {"CALIBRATING", "STANDBY", "ACTIVE", "CRITICAL", "EMERGENCY"}
+)
 
 MAV_STATE_NAMES: Final[Mapping[int, str]] = MappingProxyType(
     {
@@ -238,6 +245,11 @@ class TelemetryDecoder:
         self._snapshot: VehicleSnapshot | None = None
         self._last_stream_at_s: float | None = None
         self._last_attitude_at_s: float | None = None
+        self._last_health_at_s: float | None = None
+        self._ever_saw_health: bool = False
+        self._last_boot_ms: int | None = None
+        self._reboot_requested_at_s: float | None = None
+        self._reboot_detected: bool = False
         self._home_coords: tuple[float, float] | None = None
 
     def get_snapshot(self) -> VehicleSnapshot | None:
@@ -256,6 +268,38 @@ class TelemetryDecoder:
         """Return monotonic time (s) of the newest ``ATTITUDE`` packet."""
         return self._last_attitude_at_s
 
+    def notify_reboot_requested(self, now_s: float) -> None:
+        """Arm reboot detection after sending ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN``."""
+        self._reboot_requested_at_s = now_s
+        self._last_stream_at_s = None
+        self._last_attitude_at_s = None
+        self._last_health_at_s = None
+        self._last_boot_ms = None
+
+    def consume_reboot_detected(self) -> bool:
+        """Return ``True`` once when an autopilot reboot has been observed."""
+        if not self._reboot_detected:
+            return False
+        self._reboot_detected = False
+        return True
+
+    def needs_stream_wakeup(self, now_s: float, silence_threshold_s: float) -> bool:
+        """Return ``True`` when core telemetry streams are missing or stale."""
+        if (
+            self._last_stream_at_s is None
+            or (now_s - self._last_stream_at_s) >= silence_threshold_s
+        ):
+            return True
+        if (
+            self._last_attitude_at_s is None
+            or (now_s - self._last_attitude_at_s) >= silence_threshold_s
+        ):
+            return True
+        return self._ever_saw_health and (
+            self._last_health_at_s is None
+            or (now_s - self._last_health_at_s) >= silence_threshold_s
+        )
+
     def decode(self, message: RawMessage, now_s: float) -> None:
         """Fold one MAVLink message into the snapshot."""
         address: SourceAddress = (message.get_srcSystem(), message.get_srcComponent())
@@ -268,11 +312,37 @@ class TelemetryDecoder:
         apply_fields = FIELD_DECODERS.get(msg_type)
         if apply_fields is None:
             return
+        self._observe_boot_clock(message)
         updated = self._update_home_distance(apply_fields(self._snapshot, message))
         self._snapshot = replace(updated, received_at_monotonic_s=now_s)
+        self._record_stream_timestamps(msg_type, now_s)
+
+    def _observe_boot_clock(self, message: RawMessage) -> None:
+        raw_boot_ms = getattr(message, "time_boot_ms", None)
+        if not isinstance(raw_boot_ms, int) or raw_boot_ms <= 0:
+            return
+        if (
+            self._last_boot_ms is not None
+            and raw_boot_ms + BOOT_ROLLBACK_TOLERANCE_MS < self._last_boot_ms
+        ):
+            self._mark_reboot_detected()
+        self._last_boot_ms = raw_boot_ms
+
+    def _record_stream_timestamps(self, msg_type: str, now_s: float) -> None:
         self._last_stream_at_s = now_s
         if msg_type == ATTITUDE_MESSAGE_TYPE:
             self._last_attitude_at_s = now_s
+        elif msg_type == SYS_STATUS_MESSAGE_TYPE:
+            self._last_health_at_s = now_s
+            self._ever_saw_health = True
+
+    def _mark_reboot_detected(self) -> None:
+        self._last_stream_at_s = None
+        self._last_attitude_at_s = None
+        self._last_health_at_s = None
+        self._last_boot_ms = None
+        self._reboot_requested_at_s = None
+        self._reboot_detected = True
 
     def _update_home_distance(self, snapshot: VehicleSnapshot) -> VehicleSnapshot:
         lat_deg = snapshot.latitude_deg
@@ -306,6 +376,7 @@ class TelemetryDecoder:
                 received_at_monotonic_s=now_s,
             )
             return
+        self._check_heartbeat_reboot(self._snapshot, system_status_name, now_s)
         self._snapshot = replace(
             self._snapshot,
             is_armed=is_armed,
@@ -314,3 +385,21 @@ class TelemetryDecoder:
             heartbeat_at_monotonic_s=now_s,
             received_at_monotonic_s=now_s,
         )
+
+    def _check_heartbeat_reboot(
+        self,
+        previous: VehicleSnapshot,
+        new_status_name: str,
+        now_s: float,
+    ) -> None:
+        prev_status = previous.system_status_name
+        entered_boot = (
+            prev_status in OPERATIONAL_STATE_NAMES
+            and new_status_name in BOOTING_STATE_NAMES
+        )
+        completed_requested_reboot = (
+            self._reboot_requested_at_s is not None
+            and (now_s - self._reboot_requested_at_s) >= REBOOT_GAP_MIN_S
+        )
+        if entered_boot or completed_requested_reboot:
+            self._mark_reboot_detected()

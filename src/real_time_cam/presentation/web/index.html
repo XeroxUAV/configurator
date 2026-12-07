@@ -54,6 +54,10 @@
         <path d="m15.2 8.8-1.9 4.5-4.5 1.9 1.9-4.5z" />
         <path d="M12 3.4v1.8M12 18.8v1.8M3.4 12h1.8M18.8 12h1.8" />
       </symbol>
+      <symbol id="i-bell-off" viewBox="0 0 24 24">
+        <path d="M8.6 5.2A6 6 0 0 1 18 10v3.3M6 10v3.8L4.2 16h11.6M10 19a2.2 2.2 0 0 0 4 0" />
+        <path d="M3.5 3.5 20.5 20.5" />
+      </symbol>
       <symbol id="i-edit" viewBox="0 0 24 24">
         <path d="M15.8 4.6 19.4 8.2 8.6 19H5v-3.6z" />
         <path d="m13.6 6.8 3.6 3.6" />
@@ -388,10 +392,28 @@
               </div>
 
               <div class="rail-foot">
-                <button id="tm-compass-reset-btn" type="button" class="btn btn-compass btn-block" disabled>
-                  <svg class="icon" aria-hidden="true"><use href="#i-compass" /></svg>
-                  <span id="tm-compass-reset-label">Reset Compass (0° N)</span>
-                </button>
+                <div class="rail-foot-actions">
+                  <button
+                    id="tm-silence-buzzer-btn"
+                    type="button"
+                    class="btn btn-silence btn-block"
+                    title="Soft-reset disarmed FC to silence ESC inactivity beacon and auto-rewake telemetry"
+                    disabled
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="#i-bell-off" /></svg>
+                    <span id="tm-silence-buzzer-label">Silence Buzzer · Soft-Reset</span>
+                  </button>
+                  <button
+                    id="tm-compass-reset-btn"
+                    type="button"
+                    class="btn btn-compass btn-block"
+                    title="Align compass offsets to 0° North via WMM while disarmed"
+                    disabled
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="#i-compass" /></svg>
+                    <span id="tm-compass-reset-label">Reset Compass (0° N)</span>
+                  </button>
+                </div>
                 <p id="telemetry-note" class="rail-note" role="status" aria-live="polite">
                   Opening telemetry socket…
                 </p>
@@ -436,6 +458,26 @@
                 <button id="refresh-params-btn" type="button" class="btn">
                   <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>
                   Re-read from FC
+                </button>
+                <button
+                  id="params-silence-buzzer-btn"
+                  type="button"
+                  class="btn btn-silence"
+                  title="Soft-reset disarmed FC to silence ESC inactivity beacon and auto-rewake telemetry"
+                  disabled
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-bell-off" /></svg>
+                  <span id="params-silence-buzzer-label">Silence Buzzer · Soft-Reset</span>
+                </button>
+                <button
+                  id="params-compass-reset-btn"
+                  type="button"
+                  class="btn btn-compass"
+                  title="Align compass offsets to 0° North via WMM while disarmed"
+                  disabled
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-compass" /></svg>
+                  <span id="params-compass-reset-label">Reset Compass (0° N)</span>
                 </button>
               </div>
             </div>

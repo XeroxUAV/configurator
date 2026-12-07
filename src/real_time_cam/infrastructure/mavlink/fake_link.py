@@ -11,6 +11,7 @@ from real_time_cam.domain.fc_logs import (
 )
 from real_time_cam.domain.params import (
     MAV_CMD_FIXED_MAG_CAL_YAW_ID,
+    MAV_CMD_PREFLIGHT_REBOOT_ID,
     MAV_RESULT_ACCEPTED_CODE,
     ParamSpec,
 )
@@ -59,14 +60,17 @@ def build_demo_snapshot(now_s: float, yaw_bias_rad: float = 0.0) -> VehicleSnaps
     """Build a smoothly moving synthetic snapshot for UI development."""
     yaw_rad = math.remainder(DEMO_YAW_RATE_RADPS * now_s + yaw_bias_rad, math.tau)
     roll_rad = DEMO_ROLL_AMPLITUDE_RAD * math.sin(now_s)
-    pitch_rad = DEMO_PITCH_AMPLITUDE_RAD * math.cos(now_s)
+    pitch_rad = DEMO_PITCH_AMPLITUDE_RAD * math.cos(now_s * 0.85)
     roll_rate = DEMO_ROLL_AMPLITUDE_RAD * math.cos(now_s)
-    pitch_rate = -DEMO_PITCH_AMPLITUDE_RAD * math.sin(now_s)
-    rel_alt_m = DEMO_ALTITUDE_M + DEMO_ALTITUDE_SWING_M * math.sin(now_s)
-    climb_mps = DEMO_ALTITUDE_SWING_M * math.cos(now_s)
+    pitch_rate = -DEMO_PITCH_AMPLITUDE_RAD * 0.85 * math.sin(now_s * 0.85)
+    rel_alt_m = DEMO_ALTITUDE_M + DEMO_ALTITUDE_SWING_M * math.sin(now_s * 0.7)
+    climb_mps = DEMO_ALTITUDE_SWING_M * 0.7 * math.cos(now_s * 0.7)
+    ground_speed = DEMO_GROUND_SPEED_MPS + 1.8 * math.sin(now_s * 0.55)
     current_a = DEMO_BATTERY_CURRENT_BASE_A + DEMO_BATTERY_CURRENT_SWING_A * abs(
         math.sin(now_s)
     )
+    throttle_pct = round(34 + 14 * math.sin(now_s * 0.7))
+    home_dist_m = DEMO_HOME_DISTANCE_M + 4.5 * math.sin(now_s * 0.4)
     return VehicleSnapshot(
         is_armed=False,
         flight_mode_name="DEMO",
@@ -89,15 +93,15 @@ def build_demo_snapshot(now_s: float, yaw_bias_rad: float = 0.0) -> VehicleSnaps
         longitude_deg=DEMO_LONGITUDE_DEG,
         relative_altitude_m=rel_alt_m,
         amsl_altitude_m=DEMO_AMSL_OFFSET_M + rel_alt_m,
-        ground_speed_mps=DEMO_GROUND_SPEED_MPS,
-        airspeed_mps=DEMO_AIRSPEED_MPS,
+        ground_speed_mps=ground_speed,
+        airspeed_mps=ground_speed + 0.3,
         climb_rate_mps=climb_mps,
-        throttle_percent=0,
+        throttle_percent=throttle_pct,
         gps_fix_type=DEMO_GPS_FIX_3D,
         gps_satellites=DEMO_GPS_SATELLITES,
         gps_hdop=DEMO_GPS_HDOP,
-        home_distance_m=DEMO_HOME_DISTANCE_M,
-        wp_distance_m=DEMO_WP_DISTANCE_M,
+        home_distance_m=home_dist_m,
+        wp_distance_m=max(0.0, DEMO_WP_DISTANCE_M - 3.0 * math.sin(now_s * 0.4)),
         alt_error_m=0.12 * math.sin(now_s),
         rc_rssi_percent=DEMO_RC_RSSI_PERCENT,
         vibe_x_mps2=DEMO_VIBE_BASE_MPS2 + 0.6 * abs(math.sin(now_s)),
@@ -121,7 +125,9 @@ class FakeVehicleLink:
         self.read_requests: list[str] = []
         self.set_requests: list[tuple[str, float]] = []
         self.compass_reset_requests: list[tuple[float, float, float]] = []
+        self.soft_reset_requests: int = 0
         self.next_compass_ack_result: int | None = MAV_RESULT_ACCEPTED_CODE
+        self.next_soft_reset_ack_result: int | None = MAV_RESULT_ACCEPTED_CODE
         self.should_drop_param_writes: bool = False
         self.is_running: bool = False
 
@@ -205,6 +211,17 @@ class FakeVehicleLink:
                 received_at_monotonic_s=self._clock(),
             )
 
+    def send_fc_soft_reset(self) -> None:
+        """Record FC soft-reset request and synthesize ``COMMAND_ACK``."""
+        self.soft_reset_requests += 1
+        self._command_acks.pop(MAV_CMD_PREFLIGHT_REBOOT_ID, None)
+        if self.next_soft_reset_ack_result is not None:
+            self._command_acks[MAV_CMD_PREFLIGHT_REBOOT_ID] = CommandAckSample(
+                command_id=MAV_CMD_PREFLIGHT_REBOOT_ID,
+                result_code=self.next_soft_reset_ack_result,
+                received_at_monotonic_s=self._clock(),
+            )
+
     def wait_for_command_ack(
         self,
         command_id: int,
@@ -235,7 +252,7 @@ class DemoVehicleLink:
             for spec in catalog
         }
         self._yaw_bias_rad: float = 0.0
-        self._last_compass_ack: CommandAckSample | None = None
+        self._command_acks: dict[int, CommandAckSample] = {}
         self._log_sink: FcLogSink | None = None
 
     def start(self) -> None:
@@ -304,7 +321,7 @@ class DemoVehicleLink:
         del latitude_deg, longitude_deg
         now_s = self._clock()
         self._yaw_bias_rad = math.radians(yaw_deg) - DEMO_YAW_RATE_RADPS * now_s
-        self._last_compass_ack = CommandAckSample(
+        self._command_acks[MAV_CMD_FIXED_MAG_CAL_YAW_ID] = CommandAckSample(
             command_id=MAV_CMD_FIXED_MAG_CAL_YAW_ID,
             result_code=MAV_RESULT_ACCEPTED_CODE,
             received_at_monotonic_s=now_s,
@@ -315,6 +332,25 @@ class DemoVehicleLink:
             f"Compass aligned to {yaw_deg:.1f} deg via WMM (DEMO)",
         )
 
+    def send_fc_soft_reset(self) -> None:
+        """Simulate FC soft-reset to silence ESC beacon and auto-rewake streams."""
+        now_s = self._clock()
+        self._command_acks[MAV_CMD_PREFLIGHT_REBOOT_ID] = CommandAckSample(
+            command_id=MAV_CMD_PREFLIGHT_REBOOT_ID,
+            result_code=MAV_RESULT_ACCEPTED_CODE,
+            received_at_monotonic_s=now_s,
+        )
+        self._emit(
+            FcLogSeverity.NOTICE,
+            FcLogSource.AUTOPILOT,
+            "FC soft-reset accepted — ESC inactivity beacon silenced (DEMO)",
+        )
+        self._emit(
+            FcLogSeverity.INFO,
+            FcLogSource.TELEMETRY_EVENT,
+            "FC reboot detected — re-waking UART telemetry streams (DEMO)",
+        )
+
     def wait_for_command_ack(
         self,
         command_id: int,
@@ -323,11 +359,7 @@ class DemoVehicleLink:
     ) -> CommandAckSample | None:
         """Return simulated ``COMMAND_ACK`` immediately."""
         del timeout_s
-        ack = self._last_compass_ack
-        if (
-            ack is not None
-            and ack.command_id == command_id
-            and ack.received_at_monotonic_s >= min_received_at_s
-        ):
+        ack = self._command_acks.get(command_id)
+        if ack is not None and ack.received_at_monotonic_s >= min_received_at_s:
             return ack
         return None

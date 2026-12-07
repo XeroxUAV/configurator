@@ -14,8 +14,10 @@ MAX_PARAM_WRITE_ATTEMPTS: Final[int] = 3
 PARAM_FLOAT_TOLERANCE: Final[float] = 1e-3
 PARAM_ID_MAX_LENGTH: Final[int] = 16
 MAV_CMD_FIXED_MAG_CAL_YAW_ID: Final[int] = 42006
+MAV_CMD_PREFLIGHT_REBOOT_ID: Final[int] = 246
 MAV_RESULT_ACCEPTED_CODE: Final[int] = 0
 COMPASS_RESET_AUDIT_ACTION_ID: Final[str] = "CMD:RESET_COMPASS"
+SOFT_RESET_AUDIT_ACTION_ID: Final[str] = "CMD:SOFT_RESET_FC"
 DEFAULT_COMPASS_YAW_DEG: Final[float] = 0.0
 FULL_CIRCLE_DEG: Final[float] = 360.0
 FALLBACK_WMM_LATITUDE_DEG: Final[float] = 35.8012
@@ -29,6 +31,7 @@ class ParamCategory(StrEnum):
     NAVIGATION = "navigation"
     RTL_AND_FENCE = "rtl_and_fence"
     FAILSAFES = "failsafes"
+    NOTIFICATIONS = "notifications"
 
 
 class WriteAccessMode(StrEnum):
@@ -123,6 +126,14 @@ class CompassResetReceipt:
 
     ack_result_code: int
     yaw_deg: float
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class FcSoftResetReceipt:
+    """Confirmed ``COMMAND_ACK`` result for a disarmed FC soft-reset command."""
+
+    ack_result_code: int
     message: str
 
 

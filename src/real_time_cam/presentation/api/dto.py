@@ -8,6 +8,7 @@ from real_time_cam.domain.fc_logs import FcLogEntry, FcLogSource
 from real_time_cam.domain.params import (
     DEFAULT_COMPASS_YAW_DEG,
     CompassResetReceipt,
+    FcSoftResetReceipt,
     ParamCategory,
     ParamState,
     ParamWriteReceipt,
@@ -153,6 +154,15 @@ class CompassResetResponseDto(BaseModel):
 
     ack_result_code: int
     yaw_deg: float
+    message: str
+
+
+class FcSoftResetResponseDto(BaseModel):
+    """Confirmed receipt returned after ``POST /api/fc/soft-reset``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ack_result_code: int
     message: str
 
 
@@ -305,6 +315,16 @@ def build_compass_reset_response_dto(
     return CompassResetResponseDto(
         ack_result_code=receipt.ack_result_code,
         yaw_deg=receipt.yaw_deg,
+        message=receipt.message,
+    )
+
+
+def build_fc_soft_reset_response_dto(
+    receipt: FcSoftResetReceipt,
+) -> FcSoftResetResponseDto:
+    """Convert a confirmed domain FC soft-reset receipt into JSON response DTO."""
+    return FcSoftResetResponseDto(
+        ack_result_code=receipt.ack_result_code,
         message=receipt.message,
     )
 

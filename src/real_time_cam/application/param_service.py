@@ -20,12 +20,15 @@ from real_time_cam.domain.params import (
     FALLBACK_WMM_LATITUDE_DEG,
     FALLBACK_WMM_LONGITUDE_DEG,
     MAV_CMD_FIXED_MAG_CAL_YAW_ID,
+    MAV_CMD_PREFLIGHT_REBOOT_ID,
     MAV_RESULT_ACCEPTED_CODE,
     MAX_PARAM_WRITE_ATTEMPTS,
     PARAM_ACK_TIMEOUT_S,
     PARAM_REFRESH_WAIT_S,
+    SOFT_RESET_AUDIT_ACTION_ID,
     CompassResetCommand,
     CompassResetReceipt,
+    FcSoftResetReceipt,
     ParamAuditRecord,
     ParamSpec,
     ParamState,
@@ -175,6 +178,22 @@ class ParamService:
         finally:
             self._write_lock.release()
 
+    def soft_reset_fc(self) -> FcSoftResetReceipt:
+        """Soft-reset a disarmed FC to silence ESC beacon and auto-rewake streams."""
+        self._require_disarmed_vehicle_for_soft_reset()
+        if not self._write_lock.acquire(blocking=False):
+            self._audit_soft_reset(
+                None,
+                ParamWriteOutcome.CONFLICT,
+                "Another FC action is already in progress.",
+            )
+            msg = "Another flight-controller action is already in progress."
+            raise ParamWriteConflictError(msg)
+        try:
+            return self._execute_locked_soft_reset()
+        finally:
+            self._write_lock.release()
+
     def _lookup_spec(self, param_id: str) -> ParamSpec:
         spec = self._specs_by_id.get(param_id)
         if spec is None:
@@ -234,6 +253,17 @@ class ParamService:
             self._audit_compass(yaw_deg, None, ParamWriteOutcome.BLOCKED, reason)
             raise ParamWriteBlockedError(reason)
         return frame.snapshot
+
+    def _require_disarmed_vehicle_for_soft_reset(self) -> None:
+        frame = self._monitor.build_frame()
+        if frame.link_state != LinkState.ONLINE or frame.snapshot is None:
+            reason = "FC telemetry link is not ONLINE — cannot soft-reset FC."
+            self._audit_soft_reset(None, ParamWriteOutcome.BLOCKED, reason)
+            raise ParamWriteBlockedError(reason)
+        if frame.snapshot.is_armed:
+            reason = "Motors are ARMED — FC soft-reset is forbidden while armed."
+            self._audit_soft_reset(None, ParamWriteOutcome.BLOCKED, reason)
+            raise ParamWriteBlockedError(reason)
 
     def _execute_locked_write(
         self, param_id: str, validated: float
@@ -351,6 +381,54 @@ class ParamService:
                 param_id=COMPASS_RESET_AUDIT_ACTION_ID,
                 previous_value=None,
                 requested_value=yaw_deg,
+                confirmed_value=confirmed,
+                attempts_used=1,
+                outcome=outcome,
+                detail=detail,
+            )
+        )
+
+    def _execute_locked_soft_reset(self) -> FcSoftResetReceipt:
+        sent_at_s = self._config.clock()
+        self._transport.send_fc_soft_reset()
+        ack = self._transport.wait_for_command_ack(
+            MAV_CMD_PREFLIGHT_REBOOT_ID, sent_at_s, COMMAND_ACK_TIMEOUT_S
+        )
+        if ack is None:
+            self._audit_soft_reset(None, ParamWriteOutcome.TIMEOUT, "No COMMAND_ACK.")
+            msg = (
+                "Soft-reset sent, but no COMMAND_ACK arrived "
+                "(if FC is rebooting, streams will auto-resume in ~3 s)."
+            )
+            raise ParamWriteTimeoutError(msg)
+        if ack.result_code != MAV_RESULT_ACCEPTED_CODE:
+            detail = f"COMMAND_ACK rejected with code={ack.result_code}."
+            self._audit_soft_reset(
+                float(ack.result_code), ParamWriteOutcome.REJECTED, detail
+            )
+            msg = f"FC rejected soft-reset (MAV_RESULT={ack.result_code})."
+            raise VehicleCommandRejectedError(msg)
+        self._audit_soft_reset(0.0, ParamWriteOutcome.CONFIRMED, "Soft-reset accepted.")
+        return FcSoftResetReceipt(
+            ack_result_code=ack.result_code,
+            message=(
+                "FC soft-reset accepted — ESC beacon silenced; "
+                "telemetry streams will auto-resume in ~3 s."
+            ),
+        )
+
+    def _audit_soft_reset(
+        self,
+        confirmed: float | None,
+        outcome: ParamWriteOutcome,
+        detail: str,
+    ) -> None:
+        self._audit.append_record(
+            ParamAuditRecord(
+                timestamp_iso=self._config.utc_iso_clock(),
+                param_id=SOFT_RESET_AUDIT_ACTION_ID,
+                previous_value=None,
+                requested_value=1.0,
                 confirmed_value=confirmed,
                 attempts_used=1,
                 outcome=outcome,

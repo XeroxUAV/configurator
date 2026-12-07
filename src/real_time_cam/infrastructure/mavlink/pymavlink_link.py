@@ -1,6 +1,9 @@
 """MAVLink telemetry and guarded parameter transport backed by pymavlink."""
 
+import contextlib
 import logging
+import os
+import socket
 import threading
 import time
 from collections.abc import Callable
@@ -44,6 +47,7 @@ COMMAND_ACK_MESSAGE_TYPE: Final[str] = "COMMAND_ACK"
 STATUSTEXT_MESSAGE_TYPE: Final[str] = "STATUSTEXT"
 PARAM_READ_BY_NAME_INDEX: Final[int] = -1
 ALL_ENABLED_COMPASSES_MASK: Final[float] = 0.0
+REBOOT_AUTOPILOT_PARAM1: Final[float] = 1.0
 
 FAST_ATTITUDE_INTERVAL_US: Final[int] = 100_000
 NAV_RATE_INTERVAL_US: Final[int] = 200_000
@@ -104,14 +108,27 @@ class MavlinkConnection(Protocol):
 ConnectionFactory = Callable[[], MavlinkConnection]
 
 
+def _disable_windows_udp_connreset(connection: object) -> None:
+    """Prevent Winsock WSAECONNRESET (10054) from killing UDP sockets on Windows."""
+    raw_sock = getattr(connection, "port", None)
+    ioctl_code = getattr(socket, "SIO_UDP_CONNRESET", None)
+    ioctl_fn = getattr(raw_sock, "ioctl", None)
+    if ioctl_code is not None and callable(ioctl_fn):
+        with contextlib.suppress(OSError, ValueError):
+            ioctl_fn(ioctl_code, False)
+
+
 def open_mavlink_connection(url: str) -> MavlinkConnection:
-    """Open a pymavlink connection identified as a ground station (255/190)."""
-    return mavutil.mavlink_connection(
+    """Open a pymavlink v2 connection identified as a ground station (255/190)."""
+    os.environ.setdefault("MAVLINK20", "1")
+    conn = mavutil.mavlink_connection(
         url,
         dialect=MAVLINK_DIALECT,
         source_system=GCS_SOURCE_SYSTEM_ID,
         source_component=GCS_SOURCE_COMPONENT_ID,
     )
+    _disable_windows_udp_connreset(conn)
+    return conn
 
 
 def create_pymavlink_decoder() -> TelemetryDecoder:
@@ -318,6 +335,33 @@ class PymavlinkLink:
         with self._send_lock:
             connection.mav.send(msg)
 
+    def send_fc_soft_reset(self) -> None:
+        """Send single-shot ``MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN`` (param1=1)."""
+        target = self._decoder.get_vehicle_address()
+        connection = self._connection
+        if target is None or connection is None:
+            return
+        now_s = self._clock()
+        with self._param_cond:
+            self._command_acks.pop(mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, None)
+        msg = mavlink.MAVLink_command_long_message(
+            target[0],
+            target[1],
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            0,
+            REBOOT_AUTOPILOT_PARAM1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        )
+        with self._send_lock:
+            connection.mav.send(msg)
+        self._decoder.notify_reboot_requested(now_s)
+        self._last_stream_request_s = None
+
     def wait_for_command_ack(
         self,
         command_id: int,
@@ -345,14 +389,37 @@ class PymavlinkLink:
             _logger.exception("MAVLink reader stopped after a socket error")
 
     def _read_one_message(self, connection: MavlinkConnection) -> None:
-        message = connection.recv_match(blocking=True, timeout=RECV_TIMEOUT_S)
+        try:
+            message = connection.recv_match(blocking=True, timeout=RECV_TIMEOUT_S)
+        except ConnectionResetError:
+            return
         if message is None:
             return
         now_s = self._clock()
         self._decoder.decode(message, now_s)
         self._snapshot = self._decoder.get_snapshot()
         self._packet_loss_percent = connection.packet_loss()
+        if self._decoder.consume_reboot_detected():
+            self._handle_detected_reboot(connection, now_s)
         self._dispatch_message_side_effects(connection, message, now_s)
+
+    def _handle_detected_reboot(
+        self, connection: MavlinkConnection, now_s: float
+    ) -> None:
+        with self._param_cond:
+            self._params.clear()
+        self._emit_log(
+            RawFcLogEvent(
+                severity=FcLogSeverity.NOTICE,
+                source=FcLogSource.TELEMETRY_EVENT,
+                text="FC reboot detected — re-waking UART telemetry streams",
+            )
+        )
+        target = self._decoder.get_vehicle_address()
+        if target is not None:
+            with self._send_lock:
+                request_telemetry_streams(connection.mav, target)
+            self._last_stream_request_s = now_s
 
     def _dispatch_message_side_effects(
         self, connection: MavlinkConnection, message: RawMessage, now_s: float
@@ -454,15 +521,7 @@ class PymavlinkLink:
         self._last_stream_request_s = now_s
 
     def _should_request_streams(self, now_s: float) -> bool:
-        last_stream_s = self._decoder.get_last_stream_at_s()
-        last_attitude_s = self._decoder.get_last_attitude_at_s()
-        needs_wakeup = (
-            last_stream_s is None
-            or (now_s - last_stream_s) >= STREAM_SILENCE_THRESHOLD_S
-            or last_attitude_s is None
-            or (now_s - last_attitude_s) >= STREAM_SILENCE_THRESHOLD_S
-        )
-        if not needs_wakeup:
+        if not self._decoder.needs_stream_wakeup(now_s, STREAM_SILENCE_THRESHOLD_S):
             return False
         if self._last_stream_request_s is None:
             return True

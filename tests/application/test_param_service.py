@@ -309,3 +309,46 @@ def test_reset_compass_never_retries_on_rejection_or_timeout() -> None:
     with pytest.raises(ParamWriteTimeoutError):
         service.reset_compass(CompassResetCommand())
     assert len(link.compass_reset_requests) == SECOND_ATTEMPT
+
+
+def test_soft_reset_fc_succeeds_when_disarmed_and_audits_action() -> None:
+    service, link, audit = _build_harness(access_mode=WriteAccessMode.READ_ONLY)
+    receipt = service.soft_reset_fc()
+    assert receipt.ack_result_code == 0
+    assert link.soft_reset_requests == 1
+    assert audit.records[-1].outcome == ParamWriteOutcome.CONFIRMED
+
+
+def test_soft_reset_fc_blocked_when_armed_offline_or_locked() -> None:
+    service, link, audit = _build_harness()
+    link.set_snapshot(_build_snapshot(is_armed=True, t_s=10.0))
+    with pytest.raises(ParamWriteBlockedError, match="ARMED"):
+        service.soft_reset_fc()
+    assert link.soft_reset_requests == 0
+
+    link.set_snapshot(None)
+    with pytest.raises(ParamWriteBlockedError, match="ONLINE"):
+        service.soft_reset_fc()
+
+    link.set_snapshot(_build_snapshot(is_armed=False, t_s=10.0))
+    assert service._write_lock.acquire(blocking=False)
+    try:
+        with pytest.raises(ParamWriteConflictError):
+            service.soft_reset_fc()
+    finally:
+        service._write_lock.release()
+    assert audit.records[-1].outcome == ParamWriteOutcome.CONFLICT
+
+
+def test_soft_reset_fc_never_retries_on_rejection_or_timeout() -> None:
+    service, link, audit = _build_harness()
+    link.next_soft_reset_ack_result = 4
+    with pytest.raises(VehicleCommandRejectedError):
+        service.soft_reset_fc()
+    assert link.soft_reset_requests == 1
+    assert audit.records[-1].outcome == ParamWriteOutcome.REJECTED
+
+    link.next_soft_reset_ack_result = None
+    with pytest.raises(ParamWriteTimeoutError):
+        service.soft_reset_fc()
+    assert link.soft_reset_requests == SECOND_ATTEMPT

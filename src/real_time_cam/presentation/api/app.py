@@ -2,7 +2,7 @@
 
 import asyncio
 import contextlib
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +15,7 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Request,
+    Response,
     WebSocket,
     WebSocketDisconnect,
     status,
@@ -41,6 +42,7 @@ from real_time_cam.presentation.api.dto import (
     FcLogHistoryDto,
     FcLogWsHistoryFrameDto,
     FcLogWsLiveFrameDto,
+    FcSoftResetResponseDto,
     HealthDto,
     ParamCatalogResponseDto,
     ParamWriteRequestDto,
@@ -49,6 +51,7 @@ from real_time_cam.presentation.api.dto import (
     build_compass_reset_response_dto,
     build_fc_log_entry_dto,
     build_fc_log_history_dto,
+    build_fc_soft_reset_response_dto,
     build_param_catalog_dto,
     build_param_write_response_dto,
     build_telemetry_frame_dto,
@@ -226,6 +229,12 @@ def _build_param_router(dependencies: ApiDependencies) -> APIRouter:
             _raise_http_for_domain_error(exc)
         return build_param_write_response_dto(receipt)
 
+    return router
+
+
+def _build_fc_command_router(dependencies: ApiDependencies) -> APIRouter:
+    router = APIRouter()
+
     @router.post("/api/fc/compass-reset")
     async def reset_compass(
         body: CompassResetRequestDto, request: Request
@@ -238,6 +247,16 @@ def _build_param_router(dependencies: ApiDependencies) -> APIRouter:
         except DomainError as exc:
             _raise_http_for_domain_error(exc)
         return build_compass_reset_response_dto(receipt)
+
+    @router.post("/api/fc/soft-reset")
+    async def soft_reset_fc(request: Request) -> FcSoftResetResponseDto:
+        _enforce_http_origin(request, dependencies.extra_allowed_origins)
+        service = _require_param_service(dependencies.param_service)
+        try:
+            receipt = await asyncio.to_thread(service.soft_reset_fc)
+        except DomainError as exc:
+            _raise_http_for_domain_error(exc)
+        return build_fc_soft_reset_response_dto(receipt)
 
     return router
 
@@ -266,8 +285,21 @@ def _build_router(dependencies: ApiDependencies) -> APIRouter:
 def create_app(dependencies: ApiDependencies) -> FastAPI:
     """Build the FastAPI app serving the API, the WebSocket and the web page."""
     app = FastAPI(title=APP_TITLE, lifespan=_build_lifespan(dependencies))
+
+    @app.middleware("http")
+    async def disable_browser_asset_cache(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = (
+            "no-store, no-cache, must-revalidate, max-age=0"
+        )
+        return response
+
     app.include_router(_build_router(dependencies))
     app.include_router(_build_param_router(dependencies))
+    app.include_router(_build_fc_command_router(dependencies))
     app.include_router(_build_log_router(dependencies))
     app.mount("/", StaticFiles(directory=WEB_ROOT, html=True), name="web")
     return app

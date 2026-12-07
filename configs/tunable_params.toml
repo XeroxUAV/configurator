@@ -246,3 +246,39 @@ choices = [
   { value = 3.0, label_fa = "3 — فرود همیشگی درجا (Always Land)" },
   { value = 4.0, label_fa = "4 — SmartRTL یا RTL" },
 ]
+
+# -----------------------------------------------------------------------------
+# 5. Buzzer & Audio Notifications (کنترل بازر و هشدارهای صوتی FC)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "NTF_BUZZ_TYPES"
+category = "notifications"
+title_fa = "منبع خروجی بازر و هشدارهای صوتی FC"
+description_fa = "مشخص می‌کند هشدارهای صوتی آردوپایلوت از بازر روی برد، موتورهای DShot یا هیچ‌کدام پخش شوند (0 = کاملاً بی‌صدا)."
+unit = "mask"
+min_value = 0.0
+max_value = 7.0
+step = 1.0
+default_value = 5.0
+choices = [
+  { value = 0.0, label_fa = "0 — کاملاً بی‌صدا (All FC Buzzers Muted)" },
+  { value = 1.0, label_fa = "1 — فقط بازر روی برد (Built-in Buzzer)" },
+  { value = 2.0, label_fa = "2 — فقط بوق موتورها (DShot ESC Beacon)" },
+  { value = 3.0, label_fa = "3 — بازر برد + موتورهای DShot" },
+  { value = 4.0, label_fa = "4 — فقط بازر DroneCAN" },
+  { value = 5.0, label_fa = "5 — پیش‌فرض آردوپایلوت (Built-in + DroneCAN)" },
+  { value = 6.0, label_fa = "6 — موتورهای DShot + DroneCAN" },
+  { value = 7.0, label_fa = "7 — همه خروجی‌های صوتی فعال (All Active)" },
+]
+
+[[params]]
+param_id = "NTF_BUZZ_VOLUME"
+category = "notifications"
+title_fa = "بلندی صدای بازر کنترلر پرواز"
+description_fa = "درصد بلندی صدای بوق‌های کنترلر پرواز روی بردهای دارای کنترل PWM صدا (0% = بی‌صدا، 100% = حداکثر صدا)."
+unit = "%"
+min_value = 0.0
+max_value = 100.0
+step = 1.0
+default_value = 100.0

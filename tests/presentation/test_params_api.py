@@ -146,8 +146,25 @@ def test_cli_demo_enables_guarded_writes_and_compass_reset() -> None:
         assert compass_ok.json()["ack_result_code"] == 0
         assert compass_ok.json()["yaw_deg"] == pytest.approx(0.0)
 
+        soft_reset_ok = client.post("/api/fc/soft-reset")
+        assert soft_reset_ok.status_code == status.HTTP_200_OK
+        assert soft_reset_ok.json()["ack_result_code"] == 0
 
-def test_compass_reset_blocked_when_vehicle_armed() -> None:
+
+def test_compass_reset_and_soft_reset_blocked_when_vehicle_armed() -> None:
     with _create_test_client(is_armed=True) as client:
         resp = client.post("/api/fc/compass-reset", json={"yaw_deg": 0.0})
         assert resp.status_code == status.HTTP_403_FORBIDDEN
+
+        reset_resp = client.post("/api/fc/soft-reset")
+        assert reset_resp.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_static_root_disables_browser_cache_so_ui_updates_appear_immediately() -> None:
+    with _create_test_client() as client:
+        resp = client.get("/")
+        assert resp.status_code == status.HTTP_200_OK
+        assert "no-store" in resp.headers.get("cache-control", "")
+        assert "Silence Buzzer" in resp.text
+        assert "Reset Compass (0° N)" in resp.text
+        assert "Reboot FC" not in resp.text

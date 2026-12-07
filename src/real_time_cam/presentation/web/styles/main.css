@@ -457,6 +457,27 @@ select {
   box-shadow: 0 10px 24px -14px var(--amber-glow);
 }
 
+.btn-silence {
+  border-color: rgba(246, 181, 69, 0.34);
+  color: #ffd791;
+  background: linear-gradient(180deg, rgba(246, 181, 69, 0.14), rgba(246, 181, 69, 0.04));
+}
+
+.btn-silence:hover:not(:disabled) {
+  border-color: rgba(246, 181, 69, 0.6);
+  color: #ffe8bd;
+  background: linear-gradient(180deg, rgba(246, 181, 69, 0.24), rgba(246, 181, 69, 0.08));
+  box-shadow: 0 10px 24px -16px var(--amber-glow);
+}
+
+.btn-silence[data-confirming="true"] {
+  border-color: var(--danger);
+  color: #1a0505;
+  background: linear-gradient(180deg, #ff8f92, var(--danger));
+  box-shadow: 0 10px 24px -14px var(--danger-glow);
+  animation: pulse-danger 1.1s var(--ease) infinite;
+}
+
 .btn-icon {
   padding: 9px 11px;
 }
@@ -1671,6 +1692,12 @@ select {
   border-top: 1px solid var(--line);
 }
 
+.rail-foot-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: var(--sp-2);
+}
+
 .rail-note {
   font-size: 10.5px;
   line-height: 1.55;
@@ -1750,6 +1777,7 @@ select {
 
 .safety-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 

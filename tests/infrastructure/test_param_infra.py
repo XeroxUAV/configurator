@@ -17,7 +17,8 @@ from real_time_cam.infrastructure.mavlink.pymavlink_link import (
     create_pymavlink_decoder,
 )
 
-MIN_EXPECTED_CATALOG_SIZE: int = 16
+MIN_EXPECTED_CATALOG_SIZE: int = 18
+BUZZER_BITMASK_CHOICE_COUNT: int = 8
 MOTOR_TERMINATE_ACTION_CODE: float = 5.0
 TEST_LAT_DEG: float = 35.8012
 TEST_LON_DEG: float = 51.3947
@@ -60,11 +61,22 @@ def test_load_param_catalog_validates_all_production_entries() -> None:
     catalog = load_param_catalog()
     ids = {spec.param_id for spec in catalog}
     assert len(catalog) >= MIN_EXPECTED_CATALOG_SIZE
-    assert {"FLTMODE1", "ANGLE_MAX", "RTL_ALT", "BATT_FS_LOW_ACT"} <= ids
+    expected = {
+        "FLTMODE1",
+        "ANGLE_MAX",
+        "RTL_ALT",
+        "BATT_FS_LOW_ACT",
+        "NTF_BUZZ_TYPES",
+        "NTF_BUZZ_VOLUME",
+    }
+    assert expected <= ids
 
     batt_fs = next(spec for spec in catalog if spec.param_id == "BATT_FS_LOW_ACT")
     choice_codes = {choice.value for choice in batt_fs.choices}
     assert MOTOR_TERMINATE_ACTION_CODE not in choice_codes
+
+    buzz_types = next(spec for spec in catalog if spec.param_id == "NTF_BUZZ_TYPES")
+    assert len(buzz_types.choices) == BUZZER_BITMASK_CHOICE_COUNT
 
 
 def test_load_param_catalog_rejects_duplicate_param_ids(tmp_path: Path) -> None:
@@ -226,6 +238,50 @@ def test_pymavlink_link_sends_compass_reset_command_and_receives_ack() -> None:
     assert compass_cmds[0].param2 == pytest.approx(0.0)
     assert compass_cmds[0].param3 == pytest.approx(TEST_LAT_DEG)
     assert compass_cmds[0].param4 == pytest.approx(TEST_LON_DEG)
+
+
+def test_pymavlink_link_sends_fc_soft_reset_and_receives_ack() -> None:
+    heartbeat = _stamp_fc(
+        mavlink.MAVLink_heartbeat_message(
+            mavlink.MAV_TYPE_QUADROTOR,
+            mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
+            mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+            5,
+            mavlink.MAV_STATE_STANDBY,
+            3,
+        )
+    )
+    ack_msg = _stamp_fc(
+        mavlink.MAVLink_command_ack_message(
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+            mavlink.MAV_RESULT_ACCEPTED,
+        )
+    )
+    conn = _StubMavConnection([heartbeat, ack_msg])
+    link = PymavlinkLink(
+        open_connection=lambda: conn,
+        decoder=create_pymavlink_decoder(),
+        clock=lambda: 50.0,
+    )
+    link.start()
+    try:
+        ack = link.wait_for_command_ack(
+            mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 49.0, 1.0
+        )
+        assert ack is not None
+        assert ack.result_code == mavlink.MAV_RESULT_ACCEPTED
+        link.send_fc_soft_reset()
+    finally:
+        link.stop()
+
+    reboot_cmds = [
+        m
+        for m in conn.mav.sent_messages
+        if isinstance(m, mavlink.MAVLink_command_long_message)
+        and m.command == mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN
+    ]
+    assert len(reboot_cmds) == 1
+    assert reboot_cmds[0].param1 == pytest.approx(1.0)
 
 
 def test_wait_for_param_value_returns_none_on_timeout_without_connection() -> None:

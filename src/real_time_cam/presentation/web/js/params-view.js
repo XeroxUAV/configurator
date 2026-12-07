@@ -11,6 +11,7 @@ export const CATEGORY_LABELS = Object.freeze({
   navigation: "Navigation & loiter",
   rtl_and_fence: "Return & geofence",
   failsafes: "Battery & radio failsafes",
+  notifications: "Buzzer & audio",
 });
 
 const CATEGORY_ORDER = Object.freeze([
@@ -19,11 +20,15 @@ const CATEGORY_ORDER = Object.freeze([
   "navigation",
   "rtl_and_fence",
   "failsafes",
+  "notifications",
 ]);
 
 const ACCESS_MODE_GUARDED_WRITE = "guarded_write";
 const LINK_STATE_ONLINE = "online";
-const COMPASS_CONFIRM_WINDOW_MS = 4000;
+const ACTION_CONFIRM_WINDOW_MS = 4000;
+const POST_RESET_PARAM_RELOAD_MS = 3800;
+const SILENCE_BUZZER_DEFAULT_LABEL = "Silence Buzzer · Soft-Reset";
+const SILENCE_BUZZER_CONFIRM_LABEL = "Soft-reset FC? Click again";
 const COMPASS_RESET_DEFAULT_LABEL = "Reset Compass (0° N)";
 const COMPASS_RESET_CONFIRM_LABEL = "Nose facing North? Click again";
 const FLOAT_MATCH_TOLERANCE = 1e-3;
@@ -89,8 +94,14 @@ function findChoiceLabel(item, value) {
  * @property {HTMLElement} statusNoteEl
  * @property {HTMLInputElement} propsOffCheckboxEl
  * @property {HTMLButtonElement} refreshBtnEl
+ * @property {HTMLButtonElement} silenceBuzzerBtnEl
+ * @property {HTMLElement} silenceBuzzerLabelEl
+ * @property {HTMLButtonElement} paramsSilenceBuzzerBtnEl
+ * @property {HTMLElement} paramsSilenceBuzzerLabelEl
  * @property {HTMLButtonElement} compassResetBtnEl
  * @property {HTMLElement} compassResetLabelEl
+ * @property {HTMLButtonElement} paramsCompassResetBtnEl
+ * @property {HTMLElement} paramsCompassResetLabelEl
  * @property {HTMLElement} telemetryNoteEl
  * @property {HTMLElement} categoryTabsEl
  * @property {HTMLElement} gridEl
@@ -116,6 +127,10 @@ export class ParamsConfiguratorView {
     /** @private */
     this._isBusy = false;
     /** @private */
+    this._isSilenceConfirming = false;
+    /** @private @type {number | null} */
+    this._silenceTimerId = null;
+    /** @private */
     this._isCompassConfirming = false;
     /** @private @type {number | null} */
     this._compassTimerId = null;
@@ -126,7 +141,16 @@ export class ParamsConfiguratorView {
     this._el.refreshBtnEl.addEventListener("click", () => {
       void this.refreshFromFc();
     });
+    this._el.silenceBuzzerBtnEl.addEventListener("click", () => {
+      this._handleSilenceBuzzerClick();
+    });
+    this._el.paramsSilenceBuzzerBtnEl.addEventListener("click", () => {
+      this._handleSilenceBuzzerClick();
+    });
     this._el.compassResetBtnEl.addEventListener("click", () => {
+      this._handleCompassResetClick();
+    });
+    this._el.paramsCompassResetBtnEl.addEventListener("click", () => {
       this._handleCompassResetClick();
     });
   }
@@ -247,11 +271,15 @@ export class ParamsConfiguratorView {
       badge.dataset.state = "live";
     }
 
-    const canResetCompass = this._canResetCompassNow();
-    if (!canResetCompass) {
+    const canRunDisarmedAction = this._canResetCompassNow();
+    if (!canRunDisarmedAction) {
+      this._resetSilenceConfirm();
       this._resetCompassConfirm();
     }
-    this._el.compassResetBtnEl.disabled = !canResetCompass;
+    this._el.silenceBuzzerBtnEl.disabled = !canRunDisarmedAction;
+    this._el.paramsSilenceBuzzerBtnEl.disabled = !canRunDisarmedAction;
+    this._el.compassResetBtnEl.disabled = !canRunDisarmedAction;
+    this._el.paramsCompassResetBtnEl.disabled = !canRunDisarmedAction;
 
     const canWrite = this._canWriteParamNow();
     const buttons = this._el.gridEl.querySelectorAll("button[data-param-save]");
@@ -512,11 +540,84 @@ export class ParamsConfiguratorView {
   }
 
   /**
+   * Two-step confirmation before soft-resetting the disarmed FC to silence ESC beacon.
+   *
+   * @private
+   */
+  _handleSilenceBuzzerClick() {
+    this._resetCompassConfirm();
+    if (this._isSilenceConfirming) {
+      this._resetSilenceConfirm();
+      void this._submitSilenceBuzzer();
+      return;
+    }
+    this._resetSilenceConfirm();
+    this._isSilenceConfirming = true;
+    this._el.silenceBuzzerLabelEl.textContent = SILENCE_BUZZER_CONFIRM_LABEL;
+    this._el.paramsSilenceBuzzerLabelEl.textContent = SILENCE_BUZZER_CONFIRM_LABEL;
+    this._el.silenceBuzzerBtnEl.dataset.confirming = "true";
+    this._el.paramsSilenceBuzzerBtnEl.dataset.confirming = "true";
+    this._silenceTimerId = window.setTimeout(() => {
+      this._resetSilenceConfirm();
+    }, ACTION_CONFIRM_WINDOW_MS);
+  }
+
+  /** @private */
+  _resetSilenceConfirm() {
+    if (this._silenceTimerId !== null) {
+      window.clearTimeout(this._silenceTimerId);
+      this._silenceTimerId = null;
+    }
+    this._isSilenceConfirming = false;
+    this._el.silenceBuzzerLabelEl.textContent = SILENCE_BUZZER_DEFAULT_LABEL;
+    this._el.paramsSilenceBuzzerLabelEl.textContent = SILENCE_BUZZER_DEFAULT_LABEL;
+    delete this._el.silenceBuzzerBtnEl.dataset.confirming;
+    delete this._el.paramsSilenceBuzzerBtnEl.dataset.confirming;
+  }
+
+  /** @private */
+  async _submitSilenceBuzzer() {
+    this._isBusy = true;
+    this._refreshInterlockState();
+    const pendingMsg =
+      "Sending FC soft-reset to silence ESC beacon (auto-waking telemetry)…";
+    this._setNote(pendingMsg, "pending");
+    this._el.telemetryNoteEl.dataset.tone = "pending";
+    this._el.telemetryNoteEl.textContent = pendingMsg;
+    try {
+      const response = await fetch("./api/fc/soft-reset", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) {
+        const errText = data.detail ?? "Soft-reset was rejected by the FC.";
+        this._setNote(errText, "error");
+        this._el.telemetryNoteEl.dataset.tone = "error";
+        this._el.telemetryNoteEl.textContent = errText;
+        return;
+      }
+      this._setNote(data.message, "ok");
+      this._el.telemetryNoteEl.dataset.tone = "ok";
+      this._el.telemetryNoteEl.textContent = data.message;
+      window.setTimeout(() => {
+        void this.loadCatalog();
+      }, POST_RESET_PARAM_RELOAD_MS);
+    } catch {
+      const netErr = "Network error while sending the FC soft-reset command.";
+      this._setNote(netErr, "error");
+      this._el.telemetryNoteEl.dataset.tone = "error";
+      this._el.telemetryNoteEl.textContent = netErr;
+    } finally {
+      this._isBusy = false;
+      this._refreshInterlockState();
+    }
+  }
+
+  /**
    * Two-step confirmation so an accidental click never overwrites compass offsets.
    *
    * @private
    */
   _handleCompassResetClick() {
+    this._resetSilenceConfirm();
     if (this._isCompassConfirming) {
       this._resetCompassConfirm();
       void this._submitCompassReset();
@@ -525,10 +626,12 @@ export class ParamsConfiguratorView {
     this._resetCompassConfirm();
     this._isCompassConfirming = true;
     this._el.compassResetLabelEl.textContent = COMPASS_RESET_CONFIRM_LABEL;
+    this._el.paramsCompassResetLabelEl.textContent = COMPASS_RESET_CONFIRM_LABEL;
     this._el.compassResetBtnEl.dataset.confirming = "true";
+    this._el.paramsCompassResetBtnEl.dataset.confirming = "true";
     this._compassTimerId = window.setTimeout(() => {
       this._resetCompassConfirm();
-    }, COMPASS_CONFIRM_WINDOW_MS);
+    }, ACTION_CONFIRM_WINDOW_MS);
   }
 
   /** @private */
@@ -539,7 +642,9 @@ export class ParamsConfiguratorView {
     }
     this._isCompassConfirming = false;
     this._el.compassResetLabelEl.textContent = COMPASS_RESET_DEFAULT_LABEL;
+    this._el.paramsCompassResetLabelEl.textContent = COMPASS_RESET_DEFAULT_LABEL;
     delete this._el.compassResetBtnEl.dataset.confirming;
+    delete this._el.paramsCompassResetBtnEl.dataset.confirming;
   }
 
   /** @private */
@@ -547,6 +652,7 @@ export class ParamsConfiguratorView {
     this._isBusy = true;
     this._refreshInterlockState();
     const pendingMsg = "Aligning compass offsets to 0° North via WMM…";
+    this._setNote(pendingMsg, "pending");
     this._el.telemetryNoteEl.dataset.tone = "pending";
     this._el.telemetryNoteEl.textContent = pendingMsg;
     try {
@@ -558,16 +664,19 @@ export class ParamsConfiguratorView {
       const data = await response.json();
       if (!response.ok) {
         const errText = data.detail ?? "Compass reset was rejected by the FC.";
+        this._setNote(errText, "error");
         this._el.telemetryNoteEl.dataset.tone = "error";
         this._el.telemetryNoteEl.textContent = errText;
         return;
       }
+      this._setNote(data.message, "ok");
       this._el.telemetryNoteEl.dataset.tone = "ok";
       this._el.telemetryNoteEl.textContent = data.message;
     } catch {
+      const netErr = "Network error while sending the compass reset command.";
+      this._setNote(netErr, "error");
       this._el.telemetryNoteEl.dataset.tone = "error";
-      this._el.telemetryNoteEl.textContent =
-        "Network error while sending the compass reset command.";
+      this._el.telemetryNoteEl.textContent = netErr;
     } finally {
       this._isBusy = false;
       this._refreshInterlockState();
