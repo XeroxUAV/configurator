@@ -1049,11 +1049,16 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
+<<<<<<< HEAD
     "field   actions"
     "agent   agent"
     "quality quality"
     "diag    diag"
     "status  status";
+=======
+    "field actions"
+    "status status";
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
   align-items: end;
   gap: var(--sp-3) var(--sp-4);
   padding: var(--sp-3) var(--sp-4);
@@ -1156,6 +1161,7 @@ select {
   color: var(--danger);
 }
 
+<<<<<<< HEAD
 .cam-quality-btn {
   padding: 9px 11px;
   gap: 6px;
@@ -1305,6 +1311,8 @@ select {
   text-align: left;
 }
 
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 /* --------------------------------------------------------------------------
    6. Telemetry rail
    -------------------------------------------------------------------------- */
@@ -2775,8 +2783,13 @@ select {
 
 @media (max-width: 560px) {
   .dock-actions {
+<<<<<<< HEAD
     display: flex;
     flex-wrap: wrap;
+=======
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     gap: 6px;
   }
 

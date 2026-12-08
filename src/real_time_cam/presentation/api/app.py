@@ -22,6 +22,7 @@ from fastapi import (
 )
 from fastapi.staticfiles import StaticFiles
 
+<<<<<<< HEAD
 from real_time_cam.application.camera_hub import CameraControlHub
 from real_time_cam.application.fc_log_hub import FcLogHub
 from real_time_cam.application.param_service import ParamService
@@ -32,6 +33,14 @@ from real_time_cam.domain.errors import (
     InvalidEndpointError,
     InvalidParamValueError,
     InvalidStreamConfigError,
+=======
+from real_time_cam.application.fc_log_hub import FcLogHub
+from real_time_cam.application.param_service import ParamService
+from real_time_cam.application.vehicle_monitor import VehicleMonitor
+from real_time_cam.domain.errors import (
+    DomainError,
+    InvalidParamValueError,
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     ParamWriteBlockedError,
     ParamWriteConflictError,
     ParamWriteTimeoutError,
@@ -40,6 +49,7 @@ from real_time_cam.domain.errors import (
 )
 from real_time_cam.domain.params import CompassResetCommand, ParamWriteCommand
 from real_time_cam.domain.ports import VehicleLinkPort
+<<<<<<< HEAD
 from real_time_cam.infrastructure.network.lan_discovery import (
     start_gcs_discovery_responder,
 )
@@ -47,6 +57,8 @@ from real_time_cam.presentation.api.camera_router import (
     build_camera_http_router,
     build_camera_ws_router,
 )
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 from real_time_cam.presentation.api.dto import (
     CompassResetRequestDto,
     CompassResetResponseDto,
@@ -76,8 +88,11 @@ DOMAIN_ERROR_STATUS_CODES: Final[Mapping[type[DomainError], int]] = MappingProxy
     {
         UnknownParamError: status.HTTP_404_NOT_FOUND,
         InvalidParamValueError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+<<<<<<< HEAD
         InvalidStreamConfigError: status.HTTP_422_UNPROCESSABLE_CONTENT,
         InvalidEndpointError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
         ParamWriteBlockedError: status.HTTP_403_FORBIDDEN,
         ParamWriteConflictError: status.HTTP_409_CONFLICT,
         ParamWriteTimeoutError: status.HTTP_504_GATEWAY_TIMEOUT,
@@ -97,9 +112,12 @@ class ApiDependencies:
     extra_allowed_origins: frozenset[str]
     param_service: ParamService | None = None
     log_hub: FcLogHub = field(default_factory=FcLogHub)
+<<<<<<< HEAD
     camera_hub: CameraControlHub = field(default_factory=CameraControlHub)
     enable_lan_discovery: bool = False
     http_port: int = DEFAULT_GCS_HTTP_PORT
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 
 
 def is_origin_allowed(
@@ -141,6 +159,7 @@ def _build_lifespan(dependencies: ApiDependencies) -> Lifespan:
         dependencies.link.set_log_sink(dependencies.log_hub.publish)
         dependencies.link.start()
         monitor_task = asyncio.create_task(dependencies.monitor.run())
+<<<<<<< HEAD
         discovery_transport = (
             await start_gcs_discovery_responder(http_port=dependencies.http_port)
             if dependencies.enable_lan_discovery
@@ -151,6 +170,11 @@ def _build_lifespan(dependencies: ApiDependencies) -> Lifespan:
         finally:
             if discovery_transport is not None:
                 discovery_transport.close()
+=======
+        try:
+            yield
+        finally:
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
             monitor_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await monitor_task
@@ -324,6 +348,7 @@ def create_app(dependencies: ApiDependencies) -> FastAPI:
     app.include_router(_build_param_router(dependencies))
     app.include_router(_build_fc_command_router(dependencies))
     app.include_router(_build_log_router(dependencies))
+<<<<<<< HEAD
     app.include_router(
         build_camera_http_router(
             hub=dependencies.camera_hub,
@@ -341,5 +366,7 @@ def create_app(dependencies: ApiDependencies) -> FastAPI:
             ),
         )
     )
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     app.mount("/", StaticFiles(directory=WEB_ROOT, html=True), name="web")
     return app

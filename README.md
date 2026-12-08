@@ -246,9 +246,14 @@ mavlink-routerd -e <LAPTOP_IP>:14550 /dev/ttyAMA4:115200
 
 | دستور | توضیح |
 |---|---|
+<<<<<<< HEAD
 | `uv run xerox-gcs --help` | اجرای سرور ایستگاه زمینی (وب، تله‌متری، پارامترها، قطب‌نما، لاگ FC و هماهنگ‌ساز دوربین) |
 | `uv run xerox-cam-agent --help` | سرویس پس‌زمینه‌ی هوشمند دوربین روی Raspberry Pi (مصرف ۰٪ در بیکاری، اجرای خودکار بدون SSH) |
 | `uv run xerox-cam-push --help` | ارسال استریم دستی کم‌تأخیر H.264 دوربین از Raspberry Pi به MediaMTX با عیب‌یاب فارسی |
+=======
+| `uv run xerox-gcs --help` | اجرای سرور ایستگاه زمینی (وب، تله‌متری، پارامترها، قطب‌نما و لاگ FC) |
+| `uv run xerox-cam-push --help` | ارسال استریم کم‌تأخیر H.264 دوربین از Raspberry Pi به MediaMTX |
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 | `uv run xerox-cam-benchmark --help` | بنچمارک مقایسه‌ای انکودرها، دما و مصرف پردازنده روی Raspberry Pi |
 
 پیش از ثبت هر کامیت یا باز کردن Pull Request، هر چهار چک زیر باید بدون خطا سبز باشند:
@@ -265,7 +270,10 @@ uv run pytest
 
 ## مستندات تکمیلی پروژه
 
+<<<<<<< HEAD
 - [راهنمای جامع ایجنت خودکار دوربین، عیب‌یابی و اجرای بدون SSH](docs/camera-agent-and-runbook-fa.md)
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 - [نمای کلی و معماری پروژه](docs/00-overview.md)
 - [گام ۰۰ — اسکلت مخزن و زنجیره‌ی ابزار کیفیت](docs/steps/00-repo-skeleton.md)
 - [گام ۰۱ — راه‌اندازی MediaMTX روی لپ‌تاپ و اولین استریم WebRTC](docs/steps/01-mediamtx-laptop.md)

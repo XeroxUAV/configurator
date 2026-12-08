@@ -7,7 +7,10 @@ from typing import Final
 import uvicorn
 from fastapi import FastAPI
 
+<<<<<<< HEAD
 from real_time_cam.application.camera_hub import CameraControlHub
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 from real_time_cam.application.param_service import ParamService, ParamServiceConfig
 from real_time_cam.application.vehicle_monitor import VehicleMonitor
 from real_time_cam.domain.params import ParamSpec, WriteAccessMode
@@ -23,7 +26,11 @@ from real_time_cam.infrastructure.mavlink.pymavlink_link import (
 )
 from real_time_cam.presentation.api.app import ApiDependencies, create_app
 
+<<<<<<< HEAD
 DEFAULT_BIND_HOST: Final[str] = "0.0.0.0"
+=======
+DEFAULT_BIND_HOST: Final[str] = "127.0.0.1"
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 DEFAULT_HTTP_PORT: Final[int] = 8080
 
 
@@ -118,9 +125,12 @@ def build_app_from_args(args: argparse.Namespace) -> FastAPI:
         monitor=monitor,
         extra_allowed_origins=frozenset(args.allow_origin),
         param_service=param_service,
+<<<<<<< HEAD
         camera_hub=CameraControlHub(demo_mode=bool(args.demo)),
         enable_lan_discovery=not bool(args.demo),
         http_port=int(args.port),
+=======
+>>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     )
     return create_app(dependencies)
 
