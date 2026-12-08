@@ -1,0 +1,33 @@
+# =============================================================================
+# XeroxUAV On-Demand Raspberry Pi Camera Agent (systemd unit)
+#
+# - Starts automatically at Raspberry Pi boot (ZERO SSH needed).
+# - Consumes ~0% CPU while idle — GStreamer is NOT running until an operator
+#   opens the Ground Control Station webpage on the laptop.
+# - Automatically discovers the laptop IP on the LAN (or reads mavlink-router).
+#
+# Install on Raspberry Pi:
+#   sudo cp configs/xerox-cam-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now xerox-cam-agent.service
+# =============================================================================
+
+[Unit]
+Description=XeroxUAV On-Demand Camera Agent (0%% Idle CPU, Auto RTSP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xerox
+WorkingDirectory=/home/xerox/projects/real_time_cam
+SupplementaryGroups=video
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/xerox/.local/bin/uv run xerox-cam-agent --gcs-host auto --device auto
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

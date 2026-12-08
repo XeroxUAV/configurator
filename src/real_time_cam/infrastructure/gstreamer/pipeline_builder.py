@@ -4,6 +4,7 @@ import shlex
 from dataclasses import dataclass
 from typing import Final
 
+from real_time_cam.domain.camera_control import POST_ENCODE_QUEUE_BUFFERS
 from real_time_cam.domain.constants import (
     CAMERA_RAW_PIXEL_FORMAT,
     DEFAULT_CAMERA_DEVICE_PATH,
@@ -62,6 +63,10 @@ def build_rtsp_push_command(
     capture_tokens = build_camera_capture_tokens(source)
     encoder_tokens = encoder.build_encoder_tokens(source.config)
     sink_tokens = (
+        "queue",
+        f"max-size-buffers={POST_ENCODE_QUEUE_BUFFERS}",
+        "leaky=downstream",
+        "!",
         "rtspclientsink",
         f"location={endpoint.build_rtsp_url()}",
         "protocols=tcp",

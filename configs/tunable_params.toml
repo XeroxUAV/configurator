@@ -1,0 +1,284 @@
+# =============================================================================
+# XeroxUAV — Allow-Listed ArduCopter Parameters for Ground Station Tuning
+#
+# Safety Policy:
+# - ONLY parameters declared in this file may be modified from the web UI.
+# - Dangerous values (such as BATT_FS_LOW_ACT = 5 "Terminate" mid-air) are
+#   deliberately excluded from `choices`.
+# - Names, units, and safe bounds match official ArduCopter documentation.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Flight Modes & Pilot Feel (مودهای پروازی و فرمان‌پذیری)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "FLTMODE1"
+category = "flight_modes"
+title_fa = "مود پروازی ۱ (موقعیت اول کلید رادیو)"
+description_fa = "مود اصلی شروع پرواز وقتی کلید کانال مود رادیو در وضعیت اول است."
+unit = "mode"
+min_value = 0.0
+max_value = 21.0
+step = 1.0
+default_value = 0.0
+choices = [
+  { value = 0.0, label_fa = "0 — Stabilize (پایدارسازی دستی)" },
+  { value = 2.0, label_fa = "2 — AltHold (حفظ ارتفاع)" },
+  { value = 5.0, label_fa = "5 — Loiter (تثبیت موقعیت GPS)" },
+  { value = 16.0, label_fa = "16 — PosHold (نگه‌داشت موقعیت)" },
+]
+
+[[params]]
+param_id = "FLTMODE4"
+category = "flight_modes"
+title_fa = "مود پروازی ۴ (موقعیت میانی کلید رادیو)"
+description_fa = "مود میانی برای پرواز پایدار یا اجرای مأموریت خودکار."
+unit = "mode"
+min_value = 0.0
+max_value = 21.0
+step = 1.0
+default_value = 2.0
+choices = [
+  { value = 0.0, label_fa = "0 — Stabilize (پایدارسازی دستی)" },
+  { value = 2.0, label_fa = "2 — AltHold (حفظ ارتفاع)" },
+  { value = 3.0, label_fa = "3 — Auto (مأموریت خودکار)" },
+  { value = 4.0, label_fa = "4 — Guided (هدایت کامپیوتری)" },
+  { value = 5.0, label_fa = "5 — Loiter (تثبیت موقعیت GPS)" },
+  { value = 16.0, label_fa = "16 — PosHold (نگه‌داشت موقعیت)" },
+]
+
+[[params]]
+param_id = "FLTMODE6"
+category = "flight_modes"
+title_fa = "مود پروازی ۶ (موقعیت اضطراری کلید رادیو)"
+description_fa = "مود ایمنی آخر کلید رادیو؛ معمولاً روی بازگشت به خانه (RTL) یا فرود (Land) تنظیم می‌شود."
+unit = "mode"
+min_value = 0.0
+max_value = 21.0
+step = 1.0
+default_value = 6.0
+choices = [
+  { value = 5.0, label_fa = "5 — Loiter (توقف در محل)" },
+  { value = 6.0, label_fa = "6 — RTL (بازگشت به خانه)" },
+  { value = 9.0, label_fa = "9 — Land (فرود درجا)" },
+  { value = 21.0, label_fa = "21 — SmartRTL (بازگشت از مسیر طی‌شده)" },
+]
+
+[[params]]
+param_id = "ANGLE_MAX"
+category = "flight_modes"
+title_fa = "حداکثر زاویه کج‌شدن پرنده"
+description_fa = "سقف زاویه Roll و Pitch در تمام مودها بر حسب صدم درجه (مثلاً 3000 معادل ۳۰ درجه است)."
+unit = "cdeg"
+min_value = 1000.0
+max_value = 5500.0
+step = 100.0
+default_value = 3000.0
+
+[[params]]
+param_id = "PILOT_SPEED_UP"
+category = "flight_modes"
+title_fa = "حداکثر سرعت اوج‌گیری دستی خلبان"
+description_fa = "بیشترین سرعت عمودی بالا رفتن با استیک گاز در مودهای AltHold، Loiter و PosHold."
+unit = "cm/s"
+min_value = 50.0
+max_value = 500.0
+step = 10.0
+default_value = 250.0
+
+# -----------------------------------------------------------------------------
+# 2. Navigation & Loiter Speeds (سرعت‌های ناوبری خودکار و Loiter)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "WPNAV_SPEED"
+category = "navigation"
+title_fa = "سرعت افقی در مأموریت خودکار (Waypoint)"
+description_fa = "سرعت هدف حرکت افقی کوادکوپتر بین نقاط مسیر در مودهای Auto و Guided (1000 = ۱۰ متر بر ثانیه)."
+unit = "cm/s"
+min_value = 100.0
+max_value = 2000.0
+step = 50.0
+default_value = 1000.0
+
+[[params]]
+param_id = "WPNAV_SPEED_UP"
+category = "navigation"
+title_fa = "سرعت صعود در مأموریت خودکار"
+description_fa = "سرعت بالا رفتن خودکار پرنده هنگام رسیدن به ارتفاع هدف در مأموریت."
+unit = "cm/s"
+min_value = 50.0
+max_value = 500.0
+step = 10.0
+default_value = 250.0
+
+[[params]]
+param_id = "WPNAV_SPEED_DN"
+category = "navigation"
+title_fa = "سرعت کاهش ارتفاع در مأموریت خودکار"
+description_fa = "سرعت پایین آمدن خودکار در مأموریت؛ عدد بزرگ‌تر از 250 ممکن است پرنده را وارد گردابه ملخ خود کند."
+unit = "cm/s"
+min_value = 50.0
+max_value = 350.0
+step = 10.0
+default_value = 150.0
+
+[[params]]
+param_id = "LOIT_SPEED"
+category = "navigation"
+title_fa = "حداکثر سرعت افقی در مود Loiter"
+description_fa = "سقف سرعت افقی کوادکوپتر هنگام فرمان دادن با استیک در مود تثبیت موقعیت GPS."
+unit = "cm/s"
+min_value = 100.0
+max_value = 2000.0
+step = 50.0
+default_value = 1250.0
+
+# -----------------------------------------------------------------------------
+# 3. Return-to-Launch & Geofence (بازگشت به خانه، فرود و حصار ایمنی)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "RTL_ALT"
+category = "rtl_and_fence"
+title_fa = "ارتفاع بازگشت به خانه (RTL)"
+description_fa = "حداقل ارتفاع نسبی از نقطه خانه که پرنده پیش از برگشت به آن صعود می‌کند (1500 = ۱۵ متر)."
+unit = "cm"
+min_value = 200.0
+max_value = 10000.0
+step = 50.0
+default_value = 1500.0
+
+[[params]]
+param_id = "LAND_SPEED"
+category = "rtl_and_fence"
+title_fa = "سرعت لمس زمین در مرحله نهایی فرود"
+description_fa = "سرعت نزول در ده متر آخر فرود خودکار؛ عدد کمتر نشستن نرم‌تری روی آسفالت یا چمن می‌دهد."
+unit = "cm/s"
+min_value = 20.0
+max_value = 150.0
+step = 5.0
+default_value = 50.0
+
+[[params]]
+param_id = "FENCE_ENABLE"
+category = "rtl_and_fence"
+title_fa = "فعال‌سازی حصار جغرافیایی (Geofence)"
+description_fa = "روشن یا خاموش کردن دیوار مجازی محدودکننده سقف ارتفاع و شعاع پرواز."
+unit = "flag"
+min_value = 0.0
+max_value = 1.0
+step = 1.0
+default_value = 0.0
+choices = [
+  { value = 0.0, label_fa = "0 — غیرفعال (Disabled)" },
+  { value = 1.0, label_fa = "1 — فعال (Enabled)" },
+]
+
+[[params]]
+param_id = "FENCE_ALT_MAX"
+category = "rtl_and_fence"
+title_fa = "سقف ارتفاع مجاز حصار ایمنی"
+description_fa = "حداکثر ارتفاع مجاز از نقطه خانه پیش از وارد عمل شدن حصار جغرافیایی."
+unit = "m"
+min_value = 10.0
+max_value = 300.0
+step = 5.0
+default_value = 100.0
+
+# -----------------------------------------------------------------------------
+# 4. Battery & Radio Failsafes (حفاظت باتری و قطع ارتباط رادیویی)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "BATT_LOW_VOLT"
+category = "failsafes"
+title_fa = "ولتاژ هشدار اول باتری (Low)"
+description_fa = "اگر ولتاژ باتری بیش از ۱۰ ثانیه زیر این عدد بماند، اقدام ایمنی مرحله اول اجرا می‌شود (0 = غیرفعال)."
+unit = "V"
+min_value = 0.0
+max_value = 25.2
+step = 0.1
+default_value = 14.0
+
+[[params]]
+param_id = "BATT_CRT_VOLT"
+category = "failsafes"
+title_fa = "ولتاژ بحرانی باتری (Critical)"
+description_fa = "آستانه دوم و اضطرانی باتری برای فرود فوری پیش از افت ناگهانی سلول‌های لیتیوم-پلیمر (0 = غیرفعال)."
+unit = "V"
+min_value = 0.0
+max_value = 25.2
+step = 0.1
+default_value = 13.2
+
+[[params]]
+param_id = "BATT_FS_LOW_ACT"
+category = "failsafes"
+title_fa = "واکنش ایمنی به افت ولتاژ باتری"
+description_fa = "رفتار خودکار پرنده هنگام رسیدن به ولتاژ هشدار اول باتری (گزینه خطرناک قطع موتور عمداً حذف شده است)."
+unit = "action"
+min_value = 0.0
+max_value = 3.0
+step = 1.0
+default_value = 2.0
+choices = [
+  { value = 0.0, label_fa = "0 — فقط هشدار صوتی/نوری (Warn Only)" },
+  { value = 1.0, label_fa = "1 — فرود درجا (Land)" },
+  { value = 2.0, label_fa = "2 — بازگشت به خانه (RTL)" },
+  { value = 3.0, label_fa = "3 — بازگشت هوشمند (SmartRTL / RTL)" },
+]
+
+[[params]]
+param_id = "FS_THR_ENABLE"
+category = "failsafes"
+title_fa = "واکنش ایمنی به قطع رادیو کنترل"
+description_fa = "رفتار خودکار کنترلر پرواز در صورت قطع سیگنال گیرنده رادیویی خلبان."
+unit = "action"
+min_value = 0.0
+max_value = 4.0
+step = 1.0
+default_value = 1.0
+choices = [
+  { value = 0.0, label_fa = "0 — غیرفعال (Disabled)" },
+  { value = 1.0, label_fa = "1 — بازگشت همیشگی به خانه (Always RTL)" },
+  { value = 3.0, label_fa = "3 — فرود همیشگی درجا (Always Land)" },
+  { value = 4.0, label_fa = "4 — SmartRTL یا RTL" },
+]
+
+# -----------------------------------------------------------------------------
+# 5. Buzzer & Audio Notifications (کنترل بازر و هشدارهای صوتی FC)
+# -----------------------------------------------------------------------------
+
+[[params]]
+param_id = "NTF_BUZZ_TYPES"
+category = "notifications"
+title_fa = "منبع خروجی بازر و هشدارهای صوتی FC"
+description_fa = "مشخص می‌کند هشدارهای صوتی آردوپایلوت از بازر روی برد، موتورهای DShot یا هیچ‌کدام پخش شوند (0 = کاملاً بی‌صدا)."
+unit = "mask"
+min_value = 0.0
+max_value = 7.0
+step = 1.0
+default_value = 5.0
+choices = [
+  { value = 0.0, label_fa = "0 — کاملاً بی‌صدا (All FC Buzzers Muted)" },
+  { value = 1.0, label_fa = "1 — فقط بازر روی برد (Built-in Buzzer)" },
+  { value = 2.0, label_fa = "2 — فقط بوق موتورها (DShot ESC Beacon)" },
+  { value = 3.0, label_fa = "3 — بازر برد + موتورهای DShot" },
+  { value = 4.0, label_fa = "4 — فقط بازر DroneCAN" },
+  { value = 5.0, label_fa = "5 — پیش‌فرض آردوپایلوت (Built-in + DroneCAN)" },
+  { value = 6.0, label_fa = "6 — موتورهای DShot + DroneCAN" },
+  { value = 7.0, label_fa = "7 — همه خروجی‌های صوتی فعال (All Active)" },
+]
+
+[[params]]
+param_id = "NTF_BUZZ_VOLUME"
+category = "notifications"
+title_fa = "بلندی صدای بازر کنترلر پرواز"
+description_fa = "درصد بلندی صدای بوق‌های کنترلر پرواز روی بردهای دارای کنترل PWM صدا (0% = بی‌صدا، 100% = حداکثر صدا)."
+unit = "%"
+min_value = 0.0
+max_value = 100.0
+step = 1.0
+default_value = 100.0

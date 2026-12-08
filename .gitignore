@@ -26,9 +26,11 @@ dist/
 # Local secrets & machine-specific runtime configs (never commit IPs or tokens)
 .env
 .env.*
-configs/*.local.toml
+configs/*.local.*
+configs/params/*.local.*
 configs/backend.toml
 configs/pi_agent.toml
+logs/
 
 # Local third-party binaries & archives (e.g., MediaMTX binary on laptop)
 bin/

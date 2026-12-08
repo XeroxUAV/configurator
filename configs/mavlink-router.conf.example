@@ -1,0 +1,26 @@
+###############################################################################
+# XeroxUAV — mavlink-router configuration (runs on the Raspberry Pi)
+#
+# Copy to configs/mavlink-router.local.conf (git-ignored), put the real laptop
+# IP in it, then install it on the Pi as /etc/mavlink-router/main.conf.
+# Syntax verified against examples/config.sample of mavlink-router.
+# Comments must be on their own line: end-of-line comments are not allowed.
+###############################################################################
+
+[General]
+# No TCP server on the Pi: the only consumer is the laptop over UDP.
+TcpServerPort = 0
+ReportStats = false
+
+# Flight controller on the Pi UART (FC TELEM port <-> Pi GPIO14/GPIO15).
+# Baud must equal SERIALx_BAUD on the FC (921 means 921600).
+[UartEndpoint fc]
+Device = /dev/serial0
+Baud = 921600
+
+# Ground station laptop. Mode Normal = the Pi SENDS datagrams to this address.
+# 192.0.2.10 is a documentation-only placeholder, never a real host.
+[UdpEndpoint gcs]
+Mode = Normal
+Address = 192.0.2.10
+Port = 14550

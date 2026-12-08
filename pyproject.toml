@@ -8,14 +8,22 @@ version = "0.1.0"
 description = "Web-based low-latency camera configurator for XeroxUAV Ground Control Station"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "fastapi>=0.163.1",
+    "pymavlink>=2.4.50",
+    "uvicorn>=0.54.0",
+    "websockets>=17.4",
+]
 
 [project.scripts]
+xerox-cam-agent = "real_time_cam.presentation.pi_agent.agent_cli:main"
 xerox-cam-benchmark = "real_time_cam.presentation.pi_agent.benchmark_cli:main"
 xerox-cam-push = "real_time_cam.presentation.pi_agent.push_cli:main"
+xerox-gcs = "real_time_cam.presentation.api.server_cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=8.3.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.9.0",
