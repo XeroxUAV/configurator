@@ -183,6 +183,12 @@
                 <div class="osd osd-top">
                   <span id="connection-badge" class="chip" data-state="idle">Standby</span>
                   <div class="osd-cluster">
+                    <span
+                      id="latency-pill"
+                      class="chip chip-ghost chip-latency"
+                      data-tier="idle"
+                      title="Real-time video latency (measured when WebRTC stream is active)"
+                    >— ms</span>
                     <span id="resolution-pill" class="chip chip-ghost">0 × 0 px</span>
                     <span class="chip chip-ghost chip-rec">
                       <span class="rec-dot" aria-hidden="true"></span> CAM&nbsp;1
@@ -351,6 +357,13 @@
                       <select id="cam-encoder-select" class="param-select">
                         <option value="software_x264">Software x264 (Zero-Latency)</option>
                         <option value="hardware_v4l2">Hardware V4L2 (VideoCore)</option>
+                      </select>
+                    </label>
+                    <label class="cam-ctrl-field" for="cam-transport-select">
+                      <span>RTSP Link</span>
+                      <select id="cam-transport-select" class="param-select">
+                        <option value="udp" selected>UDP (Ultra-Low Latency)</option>
+                        <option value="tcp">TCP (Firewall Fallback)</option>
                       </select>
                     </label>
                     <button id="cam-apply-btn" type="button" class="btn btn-primary cam-apply-btn">

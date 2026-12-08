@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * Minimal, standards-compliant WebRTC-HTTP Egress Protocol (WHEP) player client.
- * Handles SDP offer/answer negotiation, offline-LAN ICE gathering, and cleanup.
+ * Applies zero-playout-delay hints to eliminate browser jitter-buffer lag and
+ * samples real-time WebRTC inbound video latency via RTCPeerConnection.getStats().
  */
 
 import {
@@ -12,10 +13,21 @@ import {
   PlayerState,
 } from "./constants.js";
 
+const STATS_POLL_INTERVAL_MS = 500;
+const MS_PER_SECOND = 1000;
+
 /**
+ * @typedef {Object} WebRtcLatencySample
+ * @property {number} rxProcessingMs - Packet arrival to decoded frame delay in ms.
+ * @property {number} jitterBufferMs - Browser jitter buffer hold delay in ms.
+ * @property {number} decodeMs - Browser H.264 decoder time per frame in ms.
+ * @property {number} webrtcRttMs - WebRTC ICE candidate-pair RTT in ms.
+ * @property {number} fps - Decoded frames per second.
+ *
  * @typedef {Object} WhepClientCallbacks
  * @property {(state: string, message: string) => void} onStateChange
  * @property {(stream: MediaStream) => void} onMediaStream
+ * @property {(sample: WebRtcLatencySample | null) => void} [onLatencyStats]
  */
 
 export class WhepHandshakeError extends Error {
@@ -27,6 +39,35 @@ export class WhepHandshakeError extends Error {
     super(message);
     this.name = "WhepHandshakeError";
     this.httpStatus = httpStatus;
+  }
+}
+
+/**
+ * Pin Chromium/WebRTC video receiver to zero target jitter/playout buffering.
+ *
+ * @param {RTCRtpReceiver | undefined} receiver
+ * @param {MediaStreamTrack | undefined} track
+ */
+export function applyZeroLatencyReceiverHints(receiver, track) {
+  if (receiver) {
+    try {
+      const extReceiver = /** @type {any} */ (receiver);
+      if ("playoutDelayHint" in extReceiver) {
+        extReceiver.playoutDelayHint = 0;
+      }
+      if ("jitterBufferTarget" in extReceiver) {
+        extReceiver.jitterBufferTarget = 0;
+      }
+    } catch {
+      // Ignore on browsers that restrict receiver hint mutation.
+    }
+  }
+  if (track && "contentHint" in track) {
+    try {
+      track.contentHint = "motion";
+    } catch {
+      // Ignore read-only track hints.
+    }
   }
 }
 
@@ -64,7 +105,7 @@ export function waitForIceGatheringComplete(
 }
 
 /**
- * Map HTTP WHEP status codes to clear Persian operator messages.
+ * Map HTTP WHEP status codes to clear operator messages.
  *
  * @param {number} status
  * @returns {string}
@@ -108,6 +149,13 @@ export class WhepPlayerClient {
     this._peerConnection = null;
     /** @private @type {string | null} */
     this._sessionResourceUrl = null;
+    /** @private @type {number | null} */
+    this._statsTimerId = null;
+    /**
+     * @private
+     * @type {{ framesDecoded: number, emittedCount: number, jbDelayS: number, decodeTimeS: number, procDelayS: number } | null}
+     */
+    this._prevCounters = null;
   }
 
   /**
@@ -126,7 +174,10 @@ export class WhepPlayerClient {
     const peerConnection = new RTCPeerConnection({ iceServers: [] });
     this._peerConnection = peerConnection;
     this._bindPeerEvents(peerConnection);
-    peerConnection.addTransceiver("video", { direction: "recvonly" });
+    const transceiver = peerConnection.addTransceiver("video", {
+      direction: "recvonly",
+    });
+    applyZeroLatencyReceiverHints(transceiver.receiver, undefined);
 
     try {
       const answerSdp = await this._exchangeSdpWithWhep(
@@ -154,6 +205,7 @@ export class WhepPlayerClient {
    * @returns {Promise<void>}
    */
   async disconnect(shouldEmitIdle = true) {
+    this._stopStatsLoop();
     const sessionUrl = this._sessionResourceUrl;
     this._sessionResourceUrl = null;
 
@@ -213,6 +265,7 @@ export class WhepPlayerClient {
    */
   _bindPeerEvents(peerConnection) {
     peerConnection.addEventListener("track", (event) => {
+      applyZeroLatencyReceiverHints(event.receiver, event.track);
       const mediaStream =
         event.streams && event.streams[0]
           ? event.streams[0]
@@ -228,16 +281,125 @@ export class WhepPlayerClient {
       if (connState === "connected") {
         this._callbacks.onStateChange(
           PlayerState.LIVE,
-          "Direct WebRTC link established. Decoding the live feed.",
+          "Direct ultra-low-latency WebRTC link active.",
         );
+        this._startStatsLoop(peerConnection);
         return;
       }
       if (connState === "failed" || connState === "disconnected") {
+        this._stopStatsLoop();
         this._callbacks.onStateChange(
           PlayerState.ERROR,
           "Live link dropped. Check the LAN and the encoder on the aircraft.",
         );
       }
+    });
+  }
+
+  /**
+   * @private
+   * @param {RTCPeerConnection} peerConnection
+   */
+  _startStatsLoop(peerConnection) {
+    this._stopStatsLoop();
+    this._statsTimerId = globalThis.setInterval(() => {
+      if (this._peerConnection !== peerConnection) {
+        return;
+      }
+      for (const receiver of peerConnection.getReceivers()) {
+        if (receiver.track && receiver.track.kind === "video") {
+          applyZeroLatencyReceiverHints(receiver, receiver.track);
+        }
+      }
+      void this._sampleWebRtcLatency(peerConnection);
+    }, STATS_POLL_INTERVAL_MS);
+  }
+
+  /** @private */
+  _stopStatsLoop() {
+    if (this._statsTimerId !== null) {
+      globalThis.clearInterval(this._statsTimerId);
+      this._statsTimerId = null;
+    }
+    this._prevCounters = null;
+    if (this._callbacks.onLatencyStats) {
+      this._callbacks.onLatencyStats(null);
+    }
+  }
+
+  /**
+   * @private
+   * @param {RTCPeerConnection} peerConnection
+   */
+  async _sampleWebRtcLatency(peerConnection) {
+    if (!this._callbacks.onLatencyStats) {
+      return;
+    }
+    let statsReport;
+    try {
+      statsReport = await peerConnection.getStats();
+    } catch {
+      return;
+    }
+    /** @type {any} */
+    let videoInbound = null;
+    let webrtcRttMs = 0;
+
+    statsReport.forEach((report) => {
+      if (report.type === "inbound-rtp" && report.kind === "video") {
+        videoInbound = report;
+      } else if (
+        report.type === "candidate-pair" &&
+        report.state === "succeeded" &&
+        (report.nominated || report.selected) &&
+        typeof report.currentRoundTripTime === "number"
+      ) {
+        webrtcRttMs = report.currentRoundTripTime * MS_PER_SECOND;
+      }
+    });
+
+    if (!videoInbound) {
+      return;
+    }
+    const framesDecoded = Number(videoInbound.framesDecoded ?? 0);
+    const emittedCount = Number(videoInbound.jitterBufferEmittedCount ?? 0);
+    const jbDelayS = Number(videoInbound.jitterBufferDelay ?? 0);
+    const decodeTimeS = Number(videoInbound.totalDecodeTime ?? 0);
+    const procDelayS = Number(videoInbound.totalProcessingDelay ?? -1);
+    const fps = Number(videoInbound.framesPerSecond ?? 0);
+
+    const prev = this._prevCounters;
+    this._prevCounters = {
+      framesDecoded,
+      emittedCount,
+      jbDelayS,
+      decodeTimeS,
+      procDelayS,
+    };
+    if (!prev || framesDecoded <= prev.framesDecoded) {
+      return;
+    }
+    const dFrames = framesDecoded - prev.framesDecoded;
+    const dEmitted = Math.max(1, emittedCount - prev.emittedCount);
+    const jitterBufferMs = Math.max(
+      0,
+      ((jbDelayS - prev.jbDelayS) / dEmitted) * MS_PER_SECOND,
+    );
+    const decodeMs = Math.max(
+      0,
+      ((decodeTimeS - prev.decodeTimeS) / dFrames) * MS_PER_SECOND,
+    );
+    const rxProcessingMs =
+      procDelayS >= 0 && prev.procDelayS >= 0
+        ? Math.max(0, ((procDelayS - prev.procDelayS) / dFrames) * MS_PER_SECOND)
+        : jitterBufferMs + decodeMs;
+
+    this._callbacks.onLatencyStats({
+      rxProcessingMs,
+      jitterBufferMs,
+      decodeMs,
+      webrtcRttMs,
+      fps,
     });
   }
 }

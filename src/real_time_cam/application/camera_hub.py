@@ -19,6 +19,7 @@ DEMO_IDLE_CPU_PERCENT: Final[float] = 2.1
 DEMO_LOW_RES_CPU_PERCENT: Final[float] = 18.4
 DEMO_HIGH_RES_CPU_PERCENT: Final[float] = 36.8
 DEMO_SOC_TEMP_CELSIUS: Final[float] = 48.6
+DEMO_WIFI_RTT_MS: Final[float] = 6.4
 DEMO_USB3_MBPS: Final[int] = 5000
 HIGH_RES_WIDTH_THRESHOLD_PX: Final[int] = 1280
 
@@ -92,6 +93,7 @@ class CameraControlHub:
             camera=camera,
             cpu_percent=report.cpu_percent if report is not None else None,
             cpu_temp_celsius=report.cpu_temp_celsius if report is not None else None,
+            pi_rtt_ms=report.pi_rtt_ms if report is not None else None,
             usb_warning=usb_warning,
             diagnostic=report.diagnostic if report is not None else None,
         )
@@ -232,6 +234,7 @@ class CameraControlHub:
             camera=demo_cam,
             cpu_percent=cpu_pct,
             cpu_temp_celsius=DEMO_SOC_TEMP_CELSIUS,
+            pi_rtt_ms=DEMO_WIFI_RTT_MS,
             usb_warning=None,
             diagnostic=None,
         )

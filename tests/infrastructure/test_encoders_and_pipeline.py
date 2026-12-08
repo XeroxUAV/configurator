@@ -7,6 +7,7 @@ from real_time_cam.domain.entities import (
     RESOLUTION_1920X1200,
     EncoderKind,
     RtspPublishEndpoint,
+    RtspTransport,
     StreamConfig,
 )
 from real_time_cam.domain.errors import UnknownEncoderError
@@ -41,9 +42,11 @@ def test_software_x264_encoder_uses_kbps_and_zerolatency() -> None:
     assert "tune=zerolatency" in tokens
     assert "speed-preset=ultrafast" in tokens
     assert "sliced-threads=true" in tokens
+    assert "vbv-buf-capacity=120" in tokens
     assert "bitrate=2500" in tokens
     assert "key-int-max=30" in tokens
     assert "video/x-h264,profile=baseline" in tokens
+    assert "video/x-h264,alignment=au" in tokens
 
 
 def test_hardware_v4l2_encoder_converts_kbps_to_bps_and_sets_level() -> None:
@@ -110,9 +113,25 @@ def test_pipeline_builders_generate_rtsp_push_and_benchmark_commands() -> None:
     assert rtsp_cmd[0] == "gst-launch-1.0"
     assert "device=/dev/video1" in rtsp_cmd
     assert "video/x-raw,format=YUY2,width=960,height=600" in rtsp_cmd
+    assert "max-size-buffers=1" in rtsp_cmd
     assert "leaky=downstream" in rtsp_cmd
     assert "location=rtsp://laptop.local:8554/cam" in rtsp_cmd
+    assert "protocols=udp" in rtsp_cmd
     assert "latency=0" in rtsp_cmd
+    assert "rtx-time=0" in rtsp_cmd
     assert "fpsdisplaysink" in bench_cmd
     assert "video-sink=fakesink" in bench_cmd
     assert "rtsp://laptop.local:8554/cam" in shell_str
+
+    tcp_cfg = StreamConfig(
+        resolution=RESOLUTION_960X600,
+        fps_hz=30,
+        bitrate_kbps=2000,
+        rtsp_transport=RtspTransport.TCP,
+    )
+    tcp_cmd = build_rtsp_push_command(
+        CameraSourceSpec(config=tcp_cfg, device_path="/dev/video1"),
+        endpoint,
+        registry,
+    )
+    assert "protocols=tcp" in tcp_cmd

@@ -3,6 +3,7 @@
 from real_time_cam.domain.constants import (
     ENCODER_INPUT_PIXEL_FORMAT,
     H264_BASELINE_PROFILE,
+    LOW_LATENCY_X264_VBV_MS,
 )
 from real_time_cam.domain.entities import EncoderKind, StreamConfig
 
@@ -35,6 +36,7 @@ class SoftwareH264Encoder:
             "speed-preset=ultrafast",
             "sliced-threads=true",
             "bframes=0",
+            f"vbv-buf-capacity={LOW_LATENCY_X264_VBV_MS}",
             f"bitrate={config.bitrate_kbps}",
             f"key-int-max={keyframe_interval_frames}",
             "!",
@@ -42,4 +44,6 @@ class SoftwareH264Encoder:
             "!",
             "h264parse",
             "config-interval=-1",
+            "!",
+            "video/x-h264,alignment=au",
         )

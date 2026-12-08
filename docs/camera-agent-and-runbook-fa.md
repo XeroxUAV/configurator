@@ -120,9 +120,9 @@ New-NetFirewallRule -DisplayName "XeroxUAV GCS & MediaMTX" `
   -Direction Inbound -Action Allow -Protocol TCP `
   -LocalPort 8080,8554,8889
 
-New-NetFirewallRule -DisplayName "XeroxUAV UDP Telemetry & AutoDiscovery" `
+New-NetFirewallRule -DisplayName "XeroxUAV UDP Telemetry, RTP & AutoDiscovery" `
   -Direction Inbound -Action Allow -Protocol UDP `
-  -LocalPort 8189,14550,14551
+  -LocalPort 8000,8001,8189,14550,14551
 ```
 
 ---

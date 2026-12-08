@@ -5,27 +5,30 @@
  */
 
 const RECONNECT_DELAY_MS = 2000;
-const STREAM_READY_SETTLE_MS = 350;
+const STREAM_READY_SETTLE_MS = 250;
 
-/** @type {Readonly<Record<string, { resolution: string, fps_hz: number, bitrate_kbps: number, encoder_kind: string }>>} */
+/** @type {Readonly<Record<string, { resolution: string, fps_hz: number, bitrate_kbps: number, encoder_kind: string, rtsp_transport: string }>>} */
 const QUALITY_PRESETS = Object.freeze({
   eco: {
     resolution: "960x600",
     fps_hz: 15,
     bitrate_kbps: 900,
     encoder_kind: "software_x264",
+    rtsp_transport: "udp",
   },
   balanced: {
     resolution: "960x600",
     fps_hz: 30,
     bitrate_kbps: 2000,
     encoder_kind: "software_x264",
+    rtsp_transport: "udp",
   },
   hd: {
     resolution: "1920x1200",
     fps_hz: 30,
     bitrate_kbps: 4000,
     encoder_kind: "software_x264",
+    rtsp_transport: "udp",
   },
 });
 
@@ -62,6 +65,7 @@ export function buildCameraWsUrl(pageLocation) {
  * @property {number} fps_hz
  * @property {number} bitrate_kbps
  * @property {string} encoder_kind
+ * @property {string} [rtsp_transport]
  *
  * @typedef {Object} CameraStatusPayload
  * @property {boolean} agent_online
@@ -75,6 +79,7 @@ export function buildCameraWsUrl(pageLocation) {
  * @property {number | null} usb_speed_mbps
  * @property {number | null} cpu_percent
  * @property {number | null} cpu_temp_celsius
+ * @property {number | null} [pi_rtt_ms]
  * @property {string | null} usb_warning
  * @property {CameraDiagnosticPayload | null} diagnostic
  *
@@ -89,6 +94,7 @@ export function buildCameraWsUrl(pageLocation) {
  * @property {HTMLSelectElement} fpsSelectEl
  * @property {HTMLInputElement} bitrateInputEl
  * @property {HTMLSelectElement} encoderSelectEl
+ * @property {HTMLSelectElement} transportSelectEl
  * @property {HTMLButtonElement} applyBtnEl
  * @property {HTMLElement} agentBadgeEl
  * @property {HTMLElement} deviceLabelEl
@@ -130,8 +136,30 @@ export class CameraQualityController {
     this._pendingQualityReconnect = false;
     /** @private */
     this._hasSyncedFormOnce = false;
+    /** @private @type {number | null} */
+    this._latestPiRttMs = null;
+    /** @private */
+    this._activeFpsHz = 30;
 
     this._bindDomEvents();
+  }
+
+  /**
+   * Return latest measured Raspberry Pi <-> Laptop Wi-Fi RTT in ms, if available.
+   *
+   * @returns {number | null}
+   */
+  getLatestPiRttMs() {
+    return this._latestPiRttMs;
+  }
+
+  /**
+   * Return currently configured camera frame rate in Hz.
+   *
+   * @returns {number}
+   */
+  getActiveFpsHz() {
+    return this._activeFpsHz;
   }
 
   /**
@@ -251,6 +279,7 @@ export class CameraQualityController {
     this._el.fpsSelectEl.value = String(cfg.fps_hz);
     this._el.bitrateInputEl.value = String(cfg.bitrate_kbps);
     this._el.encoderSelectEl.value = cfg.encoder_kind;
+    this._el.transportSelectEl.value = cfg.rtsp_transport ?? "udp";
   }
 
   /** @private */
@@ -275,6 +304,7 @@ export class CameraQualityController {
           fps_hz: fpsHz,
           bitrate_kbps: Math.round(bitrateKbps),
           encoder_kind: this._el.encoderSelectEl.value,
+          rtsp_transport: this._el.transportSelectEl.value,
         }),
       });
       if (response.ok) {
@@ -294,14 +324,19 @@ export class CameraQualityController {
    * @param {CameraStatusPayload} status
    */
   _renderStatus(status) {
+    this._latestPiRttMs =
+      typeof status.pi_rtt_ms === "number" ? status.pi_rtt_ms : null;
+    this._activeFpsHz = status.config.fps_hz || 30;
+
     const meta =
       STREAM_STATE_META[status.stream_state] ?? STREAM_STATE_META.agent_offline;
     this._el.agentBadgeEl.textContent = meta.label;
     this._el.agentBadgeEl.dataset.state = meta.badgeState;
 
     const shortRes = status.config.resolution.replace("x", "×");
+    const protoTag = (status.config.rtsp_transport ?? "udp").toUpperCase();
     this._el.qualityBtnSummaryEl.textContent =
-      `${shortRes} · ${status.config.fps_hz}fps`;
+      `${shortRes} · ${status.config.fps_hz}fps · ${protoTag}`;
 
     if (!this._hasSyncedFormOnce && !this._isEditorOpen) {
       this._fillForm(status.config);
@@ -333,13 +368,19 @@ export class CameraQualityController {
     }
 
     const cpuPart =
-      status.cpu_percent !== null ? `Pi CPU ${status.cpu_percent.toFixed(1)}%` : "Pi CPU —";
+      status.cpu_percent !== null
+        ? `Pi CPU ${status.cpu_percent.toFixed(1)}%`
+        : "Pi CPU —";
     const tempPart =
       status.cpu_temp_celsius !== null
         ? `${status.cpu_temp_celsius.toFixed(1)}°C`
         : "—°C";
+    const rttPart =
+      this._latestPiRttMs !== null
+        ? ` · Wi-Fi RTT ${this._latestPiRttMs.toFixed(0)} ms`
+        : "";
     const ratePart = `${status.config.bitrate_kbps} kbps`;
-    this._el.piMetricsEl.textContent = `${cpuPart} · ${tempPart} · ${ratePart}`;
+    this._el.piMetricsEl.textContent = `${cpuPart} · ${tempPart}${rttPart} · ${ratePart}`;
   }
 
   /**

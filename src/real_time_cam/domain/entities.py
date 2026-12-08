@@ -32,7 +32,15 @@ class EncoderKind(StrEnum):
     HARDWARE_V4L2 = "hardware_v4l2"
 
 
+class RtspTransport(StrEnum):
+    """RTSP lower-layer transport protocol between Raspberry Pi and MediaMTX."""
+
+    UDP = "udp"
+    TCP = "tcp"
+
+
 DEFAULT_ENCODER_KIND: Final[EncoderKind] = EncoderKind.SOFTWARE_X264
+DEFAULT_RTSP_TRANSPORT: Final[RtspTransport] = RtspTransport.UDP
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +105,7 @@ class StreamConfig:
     fps_hz: int = DEFAULT_FPS_HZ
     bitrate_kbps: int = DEFAULT_BITRATE_KBPS
     encoder_kind: EncoderKind = DEFAULT_ENCODER_KIND
+    rtsp_transport: RtspTransport = DEFAULT_RTSP_TRANSPORT
 
     def __post_init__(self) -> None:
         """Enforce Arducam B0495 resolution and safe streaming bounds."""

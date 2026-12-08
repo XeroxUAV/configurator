@@ -11,7 +11,7 @@ DEFAULT_GCS_HTTP_PORT: Final[int] = 8080
 DEFAULT_GCS_DISCOVERY_PORT: Final[int] = 14551
 DISCOVERY_PROBE_MAGIC: Final[bytes] = b"XEROXUAV_GCS_WHO"
 USB3_SUPERSPEED_MIN_MBPS: Final[int] = 5000
-POST_ENCODE_QUEUE_BUFFERS: Final[int] = 4
+POST_ENCODE_QUEUE_BUFFERS: Final[int] = 1
 
 
 class CameraStreamState(StrEnum):
@@ -85,6 +85,7 @@ class CameraAgentReport:
     camera: DiscoveredCameraDevice | None = None
     cpu_percent: float | None = None
     cpu_temp_celsius: float | None = None
+    pi_rtt_ms: float | None = None
     diagnostic: CameraDiagnostic | None = None
 
 
@@ -101,5 +102,6 @@ class CameraStatusSnapshot:
     camera: DiscoveredCameraDevice | None = None
     cpu_percent: float | None = None
     cpu_temp_celsius: float | None = None
+    pi_rtt_ms: float | None = None
     usb_warning: str | None = None
     diagnostic: CameraDiagnostic | None = None

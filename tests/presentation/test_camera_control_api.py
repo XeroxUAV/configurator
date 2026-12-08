@@ -213,11 +213,13 @@ def test_camera_ws_wakes_pi_agent_and_pauses_on_disconnect() -> None:
                     "fps_hz": 30,
                     "bitrate_kbps": TARGET_HD_BITRATE_KBPS,
                     "encoder_kind": "software_x264",
+                    "rtsp_transport": "tcp",
                 },
             )
             assert updated.status_code == status.HTTP_200_OK
             reconfig_cmd = agent_ws.receive_json()
             assert reconfig_cmd["config"]["bitrate_kbps"] == TARGET_HD_BITRATE_KBPS
+            assert reconfig_cmd["config"]["rtsp_transport"] == "tcp"
 
             agent_ws.send_json(
                 {
@@ -228,12 +230,13 @@ def test_camera_ws_wakes_pi_agent_and_pauses_on_disconnect() -> None:
                     "usb_speed_mbps": 5000,
                     "cpu_percent": 31.5,
                     "cpu_temp_celsius": 49.0,
+                    "echo_gcs_mono_ms": reconfig_cmd["gcs_mono_ms"],
                     "diagnostic": None,
                 }
             )
-            assert (
-                client.get("/api/camera/status").json()["stream_state"] == "streaming"
-            )
+            live_status = client.get("/api/camera/status").json()
+            assert live_status["stream_state"] == "streaming"
+            assert live_status["pi_rtt_ms"] is not None
 
             client.post("/api/camera/demand", json={"want_stream": False})
             assert agent_ws.receive_json()["should_stream"] is False

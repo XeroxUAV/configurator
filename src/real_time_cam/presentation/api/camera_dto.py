@@ -14,8 +14,10 @@ from real_time_cam.domain.camera_control import (
 from real_time_cam.domain.constants import DEFAULT_BITRATE_KBPS, DEFAULT_FPS_HZ
 from real_time_cam.domain.entities import (
     DEFAULT_ENCODER_KIND,
+    DEFAULT_RTSP_TRANSPORT,
     RESOLUTION_960X600,
     EncoderKind,
+    RtspTransport,
     StreamConfig,
     parse_frame_resolution,
 )
@@ -30,6 +32,7 @@ class CameraConfigDto(BaseModel):
     fps_hz: int = DEFAULT_FPS_HZ
     bitrate_kbps: int = DEFAULT_BITRATE_KBPS
     encoder_kind: EncoderKind = DEFAULT_ENCODER_KIND
+    rtsp_transport: RtspTransport = DEFAULT_RTSP_TRANSPORT
 
 
 class CameraDemandRequestDto(BaseModel):
@@ -67,6 +70,7 @@ class CameraStatusDto(BaseModel):
     usb_speed_mbps: int | None = None
     cpu_percent: float | None = None
     cpu_temp_celsius: float | None = None
+    pi_rtt_ms: float | None = None
     usb_warning: str | None = None
     diagnostic: CameraDiagnosticDto | None = None
 
@@ -83,6 +87,7 @@ class PiAgentReportWireDto(BaseModel):
     usb_speed_mbps: int | None = None
     cpu_percent: float | None = None
     cpu_temp_celsius: float | None = None
+    echo_gcs_mono_ms: float | None = None
     diagnostic: CameraDiagnosticDto | None = None
 
 
@@ -93,6 +98,7 @@ class PiAgentCommandWireDto(BaseModel):
 
     should_stream: bool
     config: CameraConfigDto
+    gcs_mono_ms: float | None = None
 
 
 def to_domain_stream_config(dto: CameraConfigDto) -> StreamConfig:
@@ -102,6 +108,7 @@ def to_domain_stream_config(dto: CameraConfigDto) -> StreamConfig:
         fps_hz=dto.fps_hz,
         bitrate_kbps=dto.bitrate_kbps,
         encoder_kind=dto.encoder_kind,
+        rtsp_transport=dto.rtsp_transport,
     )
 
 
@@ -112,6 +119,7 @@ def build_camera_config_dto(config: StreamConfig) -> CameraConfigDto:
         fps_hz=config.fps_hz,
         bitrate_kbps=config.bitrate_kbps,
         encoder_kind=config.encoder_kind,
+        rtsp_transport=config.rtsp_transport,
     )
 
 
@@ -144,20 +152,26 @@ def build_camera_status_dto(snapshot: CameraStatusSnapshot) -> CameraStatusDto:
         usb_speed_mbps=cam.usb_speed_mbps if cam is not None else None,
         cpu_percent=snapshot.cpu_percent,
         cpu_temp_celsius=snapshot.cpu_temp_celsius,
+        pi_rtt_ms=snapshot.pi_rtt_ms,
         usb_warning=snapshot.usb_warning,
         diagnostic=build_camera_diagnostic_dto(snapshot.diagnostic),
     )
 
 
-def build_agent_command_wire_dto(cmd: AgentDesiredState) -> PiAgentCommandWireDto:
+def build_agent_command_wire_dto(
+    cmd: AgentDesiredState, gcs_mono_ms: float | None = None
+) -> PiAgentCommandWireDto:
     """Convert ``AgentDesiredState`` into wire JSON for the Pi agent."""
     return PiAgentCommandWireDto(
         should_stream=cmd.should_stream,
         config=build_camera_config_dto(cmd.config),
+        gcs_mono_ms=gcs_mono_ms,
     )
 
 
-def build_agent_report_wire_dto(report: CameraAgentReport) -> PiAgentReportWireDto:
+def build_agent_report_wire_dto(
+    report: CameraAgentReport, echo_gcs_mono_ms: float | None = None
+) -> PiAgentReportWireDto:
     """Convert ``CameraAgentReport`` into wire JSON sent by the Pi agent."""
     cam = report.camera
     return PiAgentReportWireDto(
@@ -168,11 +182,14 @@ def build_agent_report_wire_dto(report: CameraAgentReport) -> PiAgentReportWireD
         usb_speed_mbps=cam.usb_speed_mbps if cam is not None else None,
         cpu_percent=report.cpu_percent,
         cpu_temp_celsius=report.cpu_temp_celsius,
+        echo_gcs_mono_ms=echo_gcs_mono_ms,
         diagnostic=build_camera_diagnostic_dto(report.diagnostic),
     )
 
 
-def parse_agent_report_wire_dto(dto: PiAgentReportWireDto) -> CameraAgentReport:
+def parse_agent_report_wire_dto(
+    dto: PiAgentReportWireDto, pi_rtt_ms: float | None = None
+) -> CameraAgentReport:
     """Convert Pi agent wire JSON into a domain ``CameraAgentReport``."""
     cam = (
         DiscoveredCameraDevice(
@@ -199,5 +216,6 @@ def parse_agent_report_wire_dto(dto: PiAgentReportWireDto) -> CameraAgentReport:
         camera=cam,
         cpu_percent=dto.cpu_percent,
         cpu_temp_celsius=dto.cpu_temp_celsius,
+        pi_rtt_ms=pi_rtt_ms,
         diagnostic=diag,
     )

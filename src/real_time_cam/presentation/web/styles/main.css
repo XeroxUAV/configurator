@@ -585,6 +585,40 @@ select {
   background: rgba(8, 12, 14, 0.6);
 }
 
+.chip-latency {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+  cursor: help;
+}
+
+.chip-latency::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.chip-latency[data-tier="good"] {
+  color: var(--signal);
+  border-color: rgba(78, 240, 196, 0.36);
+  background: rgba(8, 22, 20, 0.72);
+}
+
+.chip-latency[data-tier="warn"] {
+  color: var(--amber);
+  border-color: rgba(246, 181, 69, 0.4);
+  background: rgba(28, 20, 6, 0.72);
+}
+
+.chip-latency[data-tier="high"] {
+  color: var(--danger);
+  border-color: rgba(255, 95, 99, 0.42);
+  background: rgba(34, 9, 12, 0.74);
+}
+
 /* --------------------------------------------------------------------------
    5. Live workspace layout
    -------------------------------------------------------------------------- */

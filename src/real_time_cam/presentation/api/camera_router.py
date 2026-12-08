@@ -2,7 +2,9 @@
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Callable
+from typing import Final
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
@@ -23,6 +25,9 @@ from real_time_cam.presentation.api.camera_dto import (
 OriginGuard = Callable[[Request], None]
 OriginChecker = Callable[[str | None, str | None], bool]
 DomainErrorRaiser = Callable[[DomainError], None]
+AGENT_PING_INTERVAL_S: Final[float] = 2.0
+MS_PER_SECOND: Final[float] = 1000.0
+MAX_SANE_RTT_MS: Final[float] = 5000.0
 
 
 async def _stream_camera_to_viewer(websocket: WebSocket, hub: CameraControlHub) -> None:
@@ -39,27 +44,54 @@ async def _stream_camera_to_viewer(websocket: WebSocket, hub: CameraControlHub) 
 
 
 async def _pump_commands_to_agent(
-    websocket: WebSocket, cmd_queue: asyncio.Queue[AgentDesiredState]
+    websocket: WebSocket,
+    cmd_queue: asyncio.Queue[AgentDesiredState],
+    hub: CameraControlHub,
 ) -> None:
     while True:
-        cmd = await cmd_queue.get()
-        wire_dto = build_agent_command_wire_dto(cmd)
+        try:
+            cmd = await asyncio.wait_for(cmd_queue.get(), timeout=AGENT_PING_INTERVAL_S)
+        except TimeoutError:
+            snap = hub.get_snapshot()
+            cmd = AgentDesiredState(
+                should_stream=snap.should_stream,
+                config=snap.desired_config,
+            )
+        now_ms = time.monotonic() * MS_PER_SECOND
+        wire_dto = build_agent_command_wire_dto(cmd, gcs_mono_ms=now_ms)
         await websocket.send_text(wire_dto.model_dump_json())
+
+
+def _compute_rtt_ms(
+    echo_mono_ms: float | None, prev_rtt_ms: float | None
+) -> float | None:
+    if echo_mono_ms is None:
+        return prev_rtt_ms
+    sample_ms = time.monotonic() * MS_PER_SECOND - echo_mono_ms
+    if not (0.0 <= sample_ms <= MAX_SANE_RTT_MS):
+        return prev_rtt_ms
+    return round(sample_ms, 1)
 
 
 async def _receive_reports_from_agent(
     websocket: WebSocket, hub: CameraControlHub
 ) -> None:
+    last_rtt_ms: float | None = None
     while True:
         raw_text = await websocket.receive_text()
         with contextlib.suppress(ValidationError, DomainError):
             wire_dto = PiAgentReportWireDto.model_validate_json(raw_text)
-            hub.ingest_agent_report(parse_agent_report_wire_dto(wire_dto))
+            last_rtt_ms = _compute_rtt_ms(wire_dto.echo_gcs_mono_ms, last_rtt_ms)
+            hub.ingest_agent_report(
+                parse_agent_report_wire_dto(wire_dto, pi_rtt_ms=last_rtt_ms)
+            )
 
 
 async def _bridge_pi_agent_socket(websocket: WebSocket, hub: CameraControlHub) -> None:
     cmd_queue = hub.attach_agent()
-    sender_task = asyncio.create_task(_pump_commands_to_agent(websocket, cmd_queue))
+    sender_task = asyncio.create_task(
+        _pump_commands_to_agent(websocket, cmd_queue, hub)
+    )
     try:
         await _receive_reports_from_agent(websocket, hub)
     except WebSocketDisconnect:

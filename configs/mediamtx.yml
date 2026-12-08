@@ -9,7 +9,7 @@ logDestinations: [stdout]
 
 readTimeout: 10s
 writeTimeout: 10s
-writeQueueSize: 512
+writeQueueSize: 128
 
 # Disable unused streaming protocols to keep laptop ports minimal and clean
 api: false

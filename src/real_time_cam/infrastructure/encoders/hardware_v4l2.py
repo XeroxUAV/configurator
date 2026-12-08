@@ -71,4 +71,6 @@ class HardwareV4l2H264Encoder:
             "!",
             "h264parse",
             "config-interval=-1",
+            "!",
+            "video/x-h264,alignment=au",
         )

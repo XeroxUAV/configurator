@@ -74,6 +74,7 @@ function bootstrapPlayerApp() {
     videoEl: requireElement("live-video"),
     videoStageEl: requireElement("video-stage"),
     stateBadgeEl: requireElement("connection-badge"),
+    latencyPillEl: requireElement("latency-pill"),
     resolutionPillEl: requireElement("resolution-pill"),
     statusBannerEl: requireElement("status-banner"),
     whepUrlInputEl: requireElement("whep-url-input"),
@@ -93,12 +94,23 @@ function bootstrapPlayerApp() {
     valueEl: document.getElementById("rotate-value"),
     label: "Rotate operator view",
   });
+  /** @type {CameraQualityController | null} */
+  let cameraControllerRef = null;
   const whepClient = new WhepPlayerClient({
     onStateChange: (state, message) => {
       view.renderState(state, message);
       elements.videoStageEl.dataset.playerState = state;
     },
     onMediaStream: (stream) => view.attachStream(stream),
+    onLatencyStats: (sample) => {
+      const piRttMs = cameraControllerRef
+        ? cameraControllerRef.getLatestPiRttMs()
+        : null;
+      const fpsHz = cameraControllerRef
+        ? cameraControllerRef.getActiveFpsHz()
+        : 30;
+      view.renderLatency(sample, piRttMs, fpsHz);
+    },
   });
 
   elements.whepUrlInputEl.value = buildDefaultWhepUrl(window.location);
@@ -116,6 +128,7 @@ function bootstrapPlayerApp() {
       fpsSelectEl: requireElement("cam-fps-select"),
       bitrateInputEl: requireElement("cam-bitrate-input"),
       encoderSelectEl: requireElement("cam-encoder-select"),
+      transportSelectEl: requireElement("cam-transport-select"),
       applyBtnEl: requireElement("cam-apply-btn"),
       agentBadgeEl: requireElement("cam-agent-badge"),
       deviceLabelEl: requireElement("cam-device-label"),
@@ -133,6 +146,7 @@ function bootstrapPlayerApp() {
       }
     },
   );
+  cameraControllerRef = cameraController;
   cameraController.start();
 
   elements.videoEl.addEventListener("loadedmetadata", () => {

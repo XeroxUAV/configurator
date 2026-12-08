@@ -165,6 +165,11 @@ async def _command_listener(
     async for raw_msg in ws:
         text = raw_msg.decode("utf-8") if isinstance(raw_msg, bytes) else raw_msg
         cmd_dto = PiAgentCommandWireDto.model_validate_json(text)
+        if cmd_dto.gcs_mono_ms is not None:
+            pong_json = build_agent_report_wire_dto(
+                supervisor.sample_report(), echo_gcs_mono_ms=cmd_dto.gcs_mono_ms
+            ).model_dump_json()
+            await ws.send(pong_json)
         config = to_domain_stream_config(cmd_dto.config)
         await supervisor.apply_desired_state(
             should_stream=cmd_dto.should_stream,

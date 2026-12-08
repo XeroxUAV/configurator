@@ -15,9 +15,11 @@ from real_time_cam.domain.constants import (
 )
 from real_time_cam.domain.entities import (
     DEFAULT_ENCODER_KIND,
+    DEFAULT_RTSP_TRANSPORT,
     RESOLUTION_960X600,
     EncoderKind,
     RtspPublishEndpoint,
+    RtspTransport,
     StreamConfig,
     parse_frame_resolution,
 )
@@ -89,6 +91,13 @@ def build_push_arg_parser() -> argparse.ArgumentParser:
         help="Encoder strategy: software_x264 (default) or hardware_v4l2.",
     )
     parser.add_argument(
+        "--rtsp-transport",
+        type=RtspTransport,
+        choices=list(RtspTransport),
+        default=DEFAULT_RTSP_TRANSPORT,
+        help="RTSP transport: udp (ultra-low latency default) or tcp.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Print the exact gst-launch-1.0 command without executing it.",
@@ -127,6 +136,7 @@ def build_command_from_args(args: argparse.Namespace) -> tuple[str, ...]:
         fps_hz=args.fps_hz,
         bitrate_kbps=args.bitrate_kbps,
         encoder_kind=args.encoder,
+        rtsp_transport=args.rtsp_transport,
     )
     endpoint = RtspPublishEndpoint(
         host=args.mediamtx_host,
