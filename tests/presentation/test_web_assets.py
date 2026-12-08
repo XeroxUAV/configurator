@@ -20,10 +20,7 @@ EXPECTED_WEB_FILES: tuple[str, ...] = (
     "js/whep-client.js",
     "js/ui-view.js",
     "js/rotation.js",
-<<<<<<< HEAD
     "js/camera-control.js",
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     "js/app.js",
     "js/hud.js",
     "js/telemetry-client.js",

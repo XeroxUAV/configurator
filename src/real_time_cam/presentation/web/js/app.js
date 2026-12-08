@@ -4,10 +4,7 @@
  * guarded FC Parameter Configurator, and Real-Time FC Log Console.
  */
 
-<<<<<<< HEAD
 import { CameraQualityController } from "./camera-control.js";
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
 import { buildDefaultWhepUrl, PlayerState } from "./constants.js";
 import { FcLogsClient } from "./fc-logs-client.js";
 import { FcLogsView } from "./fc-logs-view.js";
@@ -107,7 +104,6 @@ function bootstrapPlayerApp() {
   elements.whepUrlInputEl.value = buildDefaultWhepUrl(window.location);
   view.renderState(PlayerState.IDLE, "Standing by for the first media connection.");
 
-<<<<<<< HEAD
   const cameraController = new CameraQualityController(
     {
       qualityToggleBtnEl: requireElement("cam-quality-btn"),
@@ -139,8 +135,6 @@ function bootstrapPlayerApp() {
   );
   cameraController.start();
 
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
   elements.videoEl.addEventListener("loadedmetadata", () => {
     view.refreshDecodedResolution();
     rotation.refresh();
@@ -162,19 +156,13 @@ function bootstrapPlayerApp() {
       );
       return;
     }
-<<<<<<< HEAD
     void cameraController.setStreamDemand(true);
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     void whepClient.connect(targetUrl);
   });
 
   elements.disconnectBtnEl.addEventListener("click", () => {
     view.clearVideo();
-<<<<<<< HEAD
     void cameraController.setStreamDemand(false);
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     void whepClient.disconnect(true);
   });
 
@@ -187,10 +175,7 @@ function bootstrapPlayerApp() {
   });
 
   window.addEventListener("beforeunload", () => {
-<<<<<<< HEAD
     cameraController.stop();
-=======
->>>>>>> d4eeaededba28d48d307ee72405267c4c6fccfdd
     void whepClient.disconnect(false);
   });
 
